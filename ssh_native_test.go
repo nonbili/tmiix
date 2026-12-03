@@ -163,7 +163,7 @@ func serveNativeSSHTestSession(channel ssh.Channel, requests <-chan *ssh.Request
 			}
 			err := ssh.Unmarshal(req.Payload, &pty)
 			term = pty.Term
-			_ = req.Reply(err == nil && pty.Cols == 80 && pty.Rows == 24, nil)
+			_ = req.Reply(err == nil && pty.Cols == 102 && pty.Rows == 33, nil)
 		case "window-change":
 			var size struct{ Cols, Rows, Width, Height uint32 }
 			_ = ssh.Unmarshal(req.Payload, &size)
@@ -217,7 +217,7 @@ func TestNativeSSHCommandsAndTerminal(t *testing.T) {
 		t.Fatalf("stream returned %d of %d bytes, error = %v", len(out), len(input), err)
 	}
 
-	terminal, err := transport.open(ctx, f.server, "interactive", "tab")
+	terminal, err := transport.open(ctx, f.server, "interactive", "tab", terminalSize{cols: 102, rows: 33})
 	if err != nil {
 		t.Fatal(err)
 	}

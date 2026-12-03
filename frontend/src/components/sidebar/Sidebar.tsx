@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { FileCode2, Terminal } from 'lucide-react'
 import { isAndroid } from '../../lib/platform'
@@ -16,6 +16,9 @@ export function Sidebar() {
   const collapsed = useValue(ui$.sidebarCollapsed)
   const view = useValue(ui$.sidebarView)
   const width = useValue(ui$.sidebarWidth)
+  const android = isAndroid()
+  const swipeStart = useRef<{ x: number; y: number } | undefined>(undefined)
+  const closeDrawer = () => ui$.sidebarCollapsed.set(true)
 
   const startResize = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault()
@@ -46,8 +49,31 @@ export function Sidebar() {
 
   return (
     <>
+      {android && !collapsed && (
+        <button
+          type="button"
+          aria-label="Close sidebar"
+          className="android-drawer-backdrop"
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={closeDrawer}
+        />
+      )}
       <aside
-        className={`relative flex flex-col bg-surface/96 border-r border-border min-w-0 overflow-hidden transition-[opacity,border-color] duration-[120ms] ease-in-out ${
+        inert={android && collapsed}
+        onTouchStart={android ? (event) => {
+          const touch = event.touches[0]
+          swipeStart.current = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : undefined
+        } : undefined}
+        onTouchCancel={() => { swipeStart.current = undefined }}
+        onTouchEnd={android ? (event) => {
+          const start = swipeStart.current
+          swipeStart.current = undefined
+          if (!start || !window.matchMedia('(max-width: 640px)').matches) return
+          const touch = event.changedTouches[0]
+          const distance = start.x - touch.clientX
+          if (distance > 45 && distance > 1.5 * Math.abs(touch.clientY - start.y)) closeDrawer()
+        } : undefined}
+        className={`sidebar-panel relative flex flex-col bg-surface/96 border-r border-border min-w-0 overflow-hidden transition-[opacity,border-color] duration-[120ms] ease-in-out ${
           collapsed ? 'opacity-0 pointer-events-none border-r-transparent' : ''
         }`}
         style={{ width: collapsed ? 0 : width }}
@@ -99,7 +125,7 @@ export function Sidebar() {
         </div>
 
         <div
-          className="absolute right-0 inset-y-0 w-1 cursor-col-resize z-10 hover:bg-accent/50 active:bg-accent/50 transition-colors"
+          className="sidebar-resize-handle absolute right-0 inset-y-0 w-1 cursor-col-resize z-10 hover:bg-accent/50 active:bg-accent/50 transition-colors"
           onPointerDown={startResize}
         />
       </aside>

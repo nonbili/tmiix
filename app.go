@@ -16,8 +16,6 @@ type ptySession struct {
 	stream          terminalStream
 	cancel          context.CancelFunc
 	resizeMu        sync.Mutex
-	pendingCols     uint16 // guarded by App.mu, used only while opening
-	pendingRows     uint16
 	ttyName         string // slave pty path (e.g. /dev/pts/4); see DetectTabSession.
 	pid             int
 	gen             uint64
@@ -44,6 +42,7 @@ type App struct {
 	ctx            context.Context
 	mu             sync.Mutex
 	tabs           map[string]*ptySession
+	tabSizes       map[string]terminalSize // most recent viewport, retained across a disconnect
 	gen            uint64
 	passphrases    *passphraseRegistry
 	nativeSSH      nativeTransport
@@ -137,7 +136,7 @@ func sessionForClientTTY(listClientsOutput, tty string) string {
 	return ""
 }
 
-func (a *App) openTab(tabId, serverName string, watchPassphrase, expectTTYMarker bool, open func(context.Context) (terminalStream, string, int, error)) error {
+func (a *App) openTab(tabId, serverName string, watchPassphrase, expectTTYMarker bool, open func(context.Context, terminalSize) (terminalStream, string, int, error)) error {
 	ctx, cancel := context.WithCancel(a.sshContext())
 	a.mu.Lock()
 	old := a.tabs[tabId]
@@ -150,12 +149,13 @@ func (a *App) openTab(tabId, serverName string, watchPassphrase, expectTTYMarker
 		ttyDone:         !expectTTYMarker,
 	}
 	a.tabs[tabId] = s
+	initialSize := a.tabSizes[tabId]
 	a.mu.Unlock()
 	if old != nil {
 		a.stopTab(tabId, old)
 	}
 
-	stream, tty, pid, err := open(ctx)
+	stream, tty, pid, err := open(ctx, initialSize)
 	a.mu.Lock()
 	if a.tabs[tabId] != s {
 		a.mu.Unlock()
@@ -166,6 +166,9 @@ func (a *App) openTab(tabId, serverName string, watchPassphrase, expectTTYMarker
 	}
 	if err != nil {
 		delete(a.tabs, tabId)
+		if !initialSize.valid() {
+			delete(a.tabSizes, tabId)
+		}
 		a.mu.Unlock()
 		cancel()
 		log.Printf("terminal start failed tab=%s err=%v", tabId, err)
@@ -174,11 +177,11 @@ func (a *App) openTab(tabId, serverName string, watchPassphrase, expectTTYMarker
 	// Publish the stream before applying the initial size, while serializing
 	// it with any newer resize. The resize itself can block on the transport.
 	s.resizeMu.Lock()
-	cols, rows := s.pendingCols, s.pendingRows
+	size := a.tabSizes[tabId]
 	s.stream, s.ttyName, s.pid = stream, tty, pid
 	a.mu.Unlock()
-	if cols != 0 && rows != 0 {
-		_ = resizeTerminal(tabId, stream, cols, rows)
+	if size.valid() && size != initialSize {
+		_ = resizeTerminal(tabId, stream, size.cols, size.rows)
 	}
 	s.resizeMu.Unlock()
 
@@ -204,22 +207,34 @@ func (a *App) WriteTab(tabId, data string) error {
 }
 
 func (a *App) ResizeTab(tabId string, cols, rows uint16) error {
+	size := terminalSize{cols: cols, rows: rows}
+	if !size.valid() {
+		return nil
+	}
 	a.mu.Lock()
 	s := a.tabs[tabId]
-	if s == nil {
+	if s != nil || a.tabSizes[tabId].valid() {
+		if a.tabSizes == nil {
+			a.tabSizes = make(map[string]terminalSize)
+		}
+		a.tabSizes[tabId] = size
+	}
+	if s == nil || s.stream == nil {
 		a.mu.Unlock()
 		return nil
 	}
 	stream := s.stream
-	if stream == nil {
-		s.pendingCols, s.pendingRows = cols, rows
-		a.mu.Unlock()
-		return nil
-	}
 	a.mu.Unlock()
 	s.resizeMu.Lock()
 	defer s.resizeMu.Unlock()
-	return resizeTerminal(tabId, stream, cols, rows)
+	a.mu.Lock()
+	current := a.tabs[tabId]
+	size = a.tabSizes[tabId]
+	a.mu.Unlock()
+	if current != s {
+		return nil
+	}
+	return resizeTerminal(tabId, stream, size.cols, size.rows)
 }
 
 func resizeTerminal(tabId string, stream terminalStream, cols, rows uint16) error {
@@ -232,6 +247,7 @@ func resizeTerminal(tabId string, stream terminalStream, cols, rows uint16) erro
 
 func (a *App) CloseTab(tabId string) {
 	a.mu.Lock()
+	delete(a.tabSizes, tabId)
 	s, ok := a.tabs[tabId]
 	if ok {
 		delete(a.tabs, tabId)
@@ -309,6 +325,13 @@ func (a *App) readTab(tabId string, s *ptySession) {
 	s.cancel()
 	werr := s.stream.Wait()
 	_ = s.stream.Close()
+	if werr == nil || s.serverName == "" {
+		a.mu.Lock()
+		if a.tabs[tabId] == nil {
+			delete(a.tabSizes, tabId)
+		}
+		a.mu.Unlock()
+	}
 	if werr != nil && s.serverName != "" {
 		log.Printf("remote terminal exited tab=%s err=%v", tabId, werr)
 	}

@@ -362,7 +362,7 @@ type sshTerminal struct {
 	waitErr error
 }
 
-func (t *nativeTransport) open(ctx context.Context, server SSHServer, command, owner string) (terminalStream, error) {
+func (t *nativeTransport) open(ctx context.Context, server SSHServer, command, owner string, size terminalSize) (terminalStream, error) {
 	session, err := t.session(ctx, server, owner, true)
 	if err != nil {
 		return nil, err
@@ -371,7 +371,10 @@ func (t *nativeTransport) open(ctx context.Context, server SSHServer, command, o
 	defer stop()
 	_ = session.Setenv("COLORTERM", "truecolor")
 	_ = session.Setenv("TERM_PROGRAM", "tmiix")
-	if err := session.RequestPty(terminalType, 24, 80, nil); err != nil {
+	if !size.valid() {
+		size = terminalSize{cols: 80, rows: 24}
+	}
+	if err := session.RequestPty(terminalType, int(size.rows), int(size.cols), nil); err != nil {
 		_ = session.Close()
 		return nil, err
 	}

@@ -29,10 +29,10 @@ func (t openSSHTransport) run(_ context.Context, server SSHServer, command strin
 	return t.app.runSSHPty(cmd, server.Name)
 }
 
-func (t openSSHTransport) open(_ context.Context, server SSHServer, command, _ string) (terminalStream, error) {
+func (t openSSHTransport) open(_ context.Context, server SSHServer, command, _ string, size terminalSize) (terminalStream, error) {
 	cmd := shellWrappedSSH(append(server.sshArgs(true, true), command))
 	cmd.Env = termEnv()
-	stream, _, err := openProcessTerminal(cmd)
+	stream, _, err := openProcessTerminal(cmd, size)
 	return stream, err
 }
 

@@ -110,7 +110,7 @@ func TestDetectTabSessionMatchesAttachedClient(t *testing.T) {
 	sessionName := fmt.Sprintf("tmiix-test-%d", time.Now().UnixNano())
 	cmd := exec.Command("tmux", "new-session", "-s", sessionName)
 	cmd.Env = termEnv()
-	stream, ttyName, err := openProcessTerminal(cmd)
+	stream, ttyName, err := openProcessTerminal(cmd, terminalSize{})
 	if err != nil {
 		t.Fatal(err)
 	}

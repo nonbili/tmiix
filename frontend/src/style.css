@@ -165,3 +165,36 @@ button {
 .slide-in-from-right-2 {
   animation-name: slide-in-from-right;
 }
+
+.android-drawer-backdrop {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .android-workspace {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .android-workspace .sidebar-panel {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 11;
+    max-width: 82%;
+    background-color: var(--color-surface);
+    touch-action: pan-y;
+  }
+
+  .android-workspace .android-drawer-backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    border: 0;
+    background: var(--color-overlay);
+  }
+
+  .android-workspace .sidebar-resize-handle {
+    display: none;
+  }
+}

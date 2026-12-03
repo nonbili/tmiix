@@ -7,7 +7,7 @@ import (
 
 type remoteTransport interface {
 	run(ctx context.Context, server SSHServer, command string, prompt bool) ([]byte, error)
-	open(ctx context.Context, server SSHServer, command string, owner string) (terminalStream, error)
+	open(ctx context.Context, server SSHServer, command string, owner string, size terminalSize) (terminalStream, error)
 	// stream runs a shell script and feeds its stdin. OpenSSH uses a canonical
 	// PTY, so callers send base64 text for binary payloads.
 	stream(ctx context.Context, server SSHServer, script string, input io.Reader) ([]byte, error)

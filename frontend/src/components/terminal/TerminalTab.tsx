@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react'
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { Terminal, type FontWeight } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -14,6 +14,11 @@ import { canOpenTmuxHere, checkTabForSession, handleTabReadyFromBackend, openTmu
 import type { Tab } from '../../types'
 import { useContextMenu } from '../../lib/useContextMenu'
 import { SidebarSectionMenu, type SectionMenuItem } from '../sidebar/SidebarSectionMenu'
+
+import { isAndroid } from '../../lib/platform'
+import { consumeTerminalModifiers, defaultTerminalModifiers, terminalKeySequence, type TerminalModifiers } from '../../lib/terminalKeys'
+import { bindTerminalTouch } from '../../lib/terminalTouch'
+import { AndroidTerminalKeys } from './AndroidTerminalKeys'
 
 const XTERM_SECONDARY_DA_RESPONSE = '[>0;276;0c'
 const ENABLE_WEBGL = !isMac
@@ -176,16 +181,28 @@ interface TerminalTabProps {
   tabId: string
   active: boolean
   themeId: string
+  keyboardVisible: boolean
   onClosed: (clean: boolean) => void
 }
 
-export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalTabProps) {
+export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onClosed }: TerminalTabProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
+  const android = isAndroid()
+  const modifiersRef = useRef(defaultTerminalModifiers)
+  const bypassModifiers = useRef(false)
+  const pendingTmuxKey = useRef(false)
+  const [modifiers, setModifierDisplay] = useState(defaultTerminalModifiers)
+  const setModifiers = (next: TerminalModifiers) => {
+    modifiersRef.current = next
+    setModifierDisplay(next)
+  }
   const menu = useContextMenu()
   const onClosedRef = useRef(onClosed)
   onClosedRef.current = onClosed
+  const tabRef = useRef(tab)
+  tabRef.current = tab
   const activeRef = useRef(active)
   activeRef.current = active
   const paletteOpen = useValue(ui$.palette.open)
@@ -242,6 +259,7 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
     terminal.open(hostRef.current)
 
     const pasteTarget = hostRef.current
+    const unbindTouch = android ? bindTerminalTouch(pasteTarget, terminal) : undefined
     const onPaste = (event: ClipboardEvent) => {
       void handlePasteEvent(tabId, terminal, event)
     }
@@ -357,10 +375,36 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
       if (d) void ResizeTab(tabId, d.cols, d.rows)
     }
 
+    const mapTypedCharacter = (text: string) => {
+      const current = modifiersRef.current
+      if (!/^[ -~]$/.test(text)) return undefined
+      if (current.ctrl === 'off' && !current.alt && !pendingTmuxKey.current) return undefined
+      pendingTmuxKey.current = false
+      const data = terminalKeySequence(text, current, terminal.modes.applicationCursorKeysMode)
+      setModifiers(consumeTerminalModifiers(current))
+      return data
+    }
+
     const data = terminal.onData((d) => {
       if (d === XTERM_SECONDARY_DA_RESPONSE) return
-      void WriteTab(tabId, d)
+      void WriteTab(tabId, android && !bypassModifiers.current ? mapTypedCharacter(d) ?? d : d)
     })
+
+    const onComposingInput = (event: Event) => {
+      const input = event as InputEvent
+      const textarea = terminal.textarea
+      if (event.target !== textarea || !textarea || !input.isComposing || !input.data) return
+      const data = mapTypedCharacter(input.data)
+      if (data === undefined) return
+      // Gboard can leave a single letter in its composing buffer until the
+      // next key. Send a modifier or tmux command key now and discard that composition
+      // without blurring the textarea or dismissing the IME.
+      event.stopPropagation()
+      textarea.value = ''
+      textarea.dispatchEvent(new CompositionEvent('compositionend'))
+      void WriteTab(tabId, data)
+    }
+    if (android) pasteTarget.addEventListener('input', onComposingInput, true)
 
     const title = terminal.onTitleChange((t) => {
       if (t) updateTabLabel(tabId, t)
@@ -395,10 +439,21 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
       terminal.write(bytes)
     })
+    let reconnectingStream = false
     const offClosed = EventsOn(`terminal:closed:${tabId}`, (clean: boolean) => {
+      if (clean === false) reconnectingStream = true
       onClosedRef.current(clean ?? true)
     })
-    const offReady = EventsOn(`terminal:ready:${tabId}`, () => handleTabReadyFromBackend(tabId))
+    const offReady = EventsOn(`terminal:ready:${tabId}`, () => {
+      if (reconnectingStream && (tabRef.current.kind === 'remote' || tabRef.current.kind === 'session')) {
+        // tmux repaints from a fresh terminal state. A new plain shell
+        // cannot repaint the previous shell's output.
+        terminal.write('\x1bc')
+      }
+      reconnectingStream = false
+      sync()
+      handleTabReadyFromBackend(tabId)
+    })
 
     window.setTimeout(sync, 50)
 
@@ -428,6 +483,8 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
     return () => {
       disposed = true
       ro.disconnect()
+      unbindTouch?.()
+      if (android) pasteTarget.removeEventListener('input', onComposingInput, true)
       pasteTarget.removeEventListener('paste', onPaste, true)
       document.removeEventListener('mousedown', onDocMouseDown, true)
       document.removeEventListener('mousemove', onDocDragMotion)
@@ -465,10 +522,10 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
         const d = fit.proposeDimensions()
         if (d) void ResizeTab(tabId, d.cols, d.rows)
       }
-      if (!hasOpenOverlay() && !isAppTextEntry(document.activeElement)) term?.focus()
+      if (!android && !hasOpenOverlay() && !isAppTextEntry(document.activeElement)) term?.focus()
     }, 0)
     return () => window.clearTimeout(id)
-  }, [active, tabId, overlayOpen, disconnected])
+  }, [active, tabId, overlayOpen, disconnected, android])
 
   // Keep the active terminal receiving input unless focus is legitimately in an
   // app UI input component or an overlay (dialog/menu) is open.
@@ -535,9 +592,11 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
         event.preventDefault()
       }
     }
-    document.addEventListener('click', onClick)
-    document.addEventListener('pointerup', onPointerEnd)
-    document.addEventListener('pointercancel', onPointerEnd)
+    if (!android) {
+      document.addEventListener('click', onClick)
+      document.addEventListener('pointerup', onPointerEnd)
+      document.addEventListener('pointercancel', onPointerEnd)
+    }
     window.addEventListener('keydown', onKeyDown)
     return () => {
       document.removeEventListener('click', onClick)
@@ -546,26 +605,38 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
       window.removeEventListener('keydown', onKeyDown)
       window.clearTimeout(timer)
     }
-  }, [active, overlayOpen, disconnected])
+  }, [active, overlayOpen, disconnected, android])
 
-  // After a reconnect re-attaches, the new pty starts at a default size; nudge
-  // a resize so tmux/the remote shell repaints at the real terminal dimensions.
   useEffect(() => {
-    if (tab.status !== 'connected') return
+    if (android || tab.status !== 'connected') return
     const id = window.setTimeout(() => {
       const fit = fitRef.current
-      const term = termRef.current
       if (fit) {
         fit.fit()
-        const d = fit.proposeDimensions()
-        if (d) void ResizeTab(tabId, d.cols, d.rows)
+        const size = fit.proposeDimensions()
+        if (size) void ResizeTab(tabId, size.cols, size.rows)
       }
       if (active && !overlayOpen && !hasOpenOverlay() && !isAppTextEntry(document.activeElement)) {
-        term?.focus()
+        termRef.current?.focus()
       }
     }, 50)
     return () => window.clearTimeout(id)
-  }, [tab.status, tabId, active, overlayOpen])
+  }, [android, tab.status, tabId, active, overlayOpen])
+
+  const sendExtraKey = (key: string) => {
+    const terminal = termRef.current
+    if (!terminal) return
+    const current = modifiersRef.current
+    const data = terminalKeySequence(key, current, terminal.modes.applicationCursorKeysMode)
+    pendingTmuxKey.current = key === 'tmux'
+    bypassModifiers.current = true
+    try {
+      terminal.input(data, true)
+    } finally {
+      bypassModifiers.current = false
+    }
+    setModifiers(consumeTerminalModifiers(current))
+  }
 
   const contextItems: SectionMenuItem[] = canOpenTmuxHere(tab)
     ? [{ kind: 'button', label: 'Open tmux session here', onClick: () => void openTmuxHere(tab.id) }]
@@ -581,10 +652,22 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
 
   return (
     <div
-      className={`absolute inset-0 ${active ? '' : 'invisible pointer-events-none'}`}
+      className={`absolute inset-0 ${android ? 'flex flex-col' : ''} ${active ? '' : 'invisible pointer-events-none'}`}
       onContextMenu={handleContextMenu}
     >
-      <div ref={hostRef} inert={disconnected} className="terminal-host absolute inset-0 isolate overflow-hidden" />
+      <div
+        ref={hostRef}
+        inert={disconnected}
+        className={'terminal-host isolate overflow-hidden ' + (android ? 'relative flex-1 min-h-0 touch-none' : 'absolute inset-0')}
+      />
+      {android && active && keyboardVisible && !overlayOpen && (
+        <AndroidTerminalKeys
+          disabled={disconnected || tab.status === 'reconnecting'}
+          modifiers={modifiers}
+          setModifiers={setModifiers}
+          sendKey={sendExtraKey}
+        />
+      )}
       {tab.status === 'reconnecting' ? (
         <div role="status" className="pointer-events-none absolute top-3 right-3 flex items-center gap-2 rounded-lg border border-border bg-surface/95 px-3 py-2 text-sm text-foreground shadow-lg">
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-border-strong border-t-transparent" />

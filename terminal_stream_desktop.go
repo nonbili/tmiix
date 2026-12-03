@@ -18,13 +18,19 @@ type processTerminal struct {
 	waitErr  error
 }
 
-func openProcessTerminal(cmd *exec.Cmd) (*processTerminal, string, error) {
+func openProcessTerminal(cmd *exec.Cmd, size terminalSize) (*processTerminal, string, error) {
 	// Keep the slave path for matching tmux's #{client_tty}.
 	ptmx, tty, err := pty.Open()
 	if err != nil {
 		return nil, "", err
 	}
 	defer tty.Close()
+	if size.valid() {
+		if err := pty.Setsize(ptmx, &pty.Winsize{Cols: size.cols, Rows: size.rows}); err != nil {
+			_ = ptmx.Close()
+			return nil, "", err
+		}
+	}
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}

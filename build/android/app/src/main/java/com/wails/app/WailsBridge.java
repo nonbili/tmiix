@@ -1216,7 +1216,7 @@ public class WailsBridge {
         });
     }
 
-    private void emitKeyboard(boolean visible, int height) {
+    void emitKeyboard(boolean visible, int height) {
         try {
             emitEvent("common:keyboard",
                     new JSONObject().put("visible", visible).put("height", height).toString());

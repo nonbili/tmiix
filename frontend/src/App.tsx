@@ -1,3 +1,4 @@
+import { isAndroid } from './lib/platform'
 import { AppBootstrap } from './components/app/AppBootstrap'
 import { AppFileDrop } from './components/app/AppFileDrop'
 import { AppHotkeys } from './components/app/AppHotkeys'
@@ -23,7 +24,7 @@ function App() {
       <AppHotkeys />
       <TopBar />
 
-      <div className="grid grid-cols-[auto_1fr] min-h-0 overflow-hidden">
+      <div className={'grid grid-cols-[auto_1fr] min-h-0 overflow-hidden' + (isAndroid() ? ' android-workspace' : '')}>
         <Sidebar />
         <TerminalWorkspace />
       </div>

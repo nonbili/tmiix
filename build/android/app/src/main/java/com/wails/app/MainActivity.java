@@ -65,6 +65,7 @@ public class MainActivity extends AppCompatActivity {
     private WebView webView;
     private Uri devServer;
     private WailsBridge bridge;
+    private boolean keyboardVisible;
     // Battery: system-event receivers are registered only while the activity is
     // in the foreground (onStart) and torn down in onStop, so background battery/
     // network/screen broadcasts don't wake the app.
@@ -103,6 +104,11 @@ public class MainActivity extends AppCompatActivity {
             Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars()
                 | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
             view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            boolean visible = insets.isVisible(WindowInsetsCompat.Type.ime());
+            if (bridge != null && keyboardVisible != visible) {
+                keyboardVisible = visible;
+                bridge.emitKeyboard(visible, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom);
+            }
             return WindowInsetsCompat.CONSUMED;
         });
 

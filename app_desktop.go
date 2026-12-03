@@ -175,8 +175,8 @@ func (a *App) KillSession(sessionName string) error {
 // expectTTYMarker is set for tabs whose command reports the remote tty via
 // remoteTTYReport, so readTab knows to scan for (and strip) that marker.
 func (a *App) startTab(tabId string, cmd *exec.Cmd, watchPassphrase bool, serverName string, expectTTYMarker bool) error {
-	return a.openTab(tabId, serverName, watchPassphrase, expectTTYMarker, func(context.Context) (terminalStream, string, int, error) {
-		stream, tty, err := openProcessTerminal(cmd)
+	return a.openTab(tabId, serverName, watchPassphrase, expectTTYMarker, func(_ context.Context, size terminalSize) (terminalStream, string, int, error) {
+		stream, tty, err := openProcessTerminal(cmd, size)
 		if err != nil {
 			return nil, "", 0, err
 		}

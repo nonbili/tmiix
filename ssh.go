@@ -270,8 +270,8 @@ func (a *App) OpenRemoteShell(tabId, serverName string) error {
 func (a *App) openRemoteTab(tabID string, server SSHServer, command string) error {
 	transport := a.remoteTransport()
 	watchPassphrase := transport != &a.nativeSSH
-	return a.openTab(tabID, server.Name, watchPassphrase, true, func(ctx context.Context) (terminalStream, string, int, error) {
-		stream, err := transport.open(ctx, server, command, tabID)
+	return a.openTab(tabID, server.Name, watchPassphrase, true, func(ctx context.Context, size terminalSize) (terminalStream, string, int, error) {
+		stream, err := transport.open(ctx, server, command, tabID, size)
 		return stream, "", 0, err
 	})
 }

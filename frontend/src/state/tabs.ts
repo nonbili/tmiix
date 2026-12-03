@@ -345,6 +345,7 @@ export async function attachRemote(serverName: string, sessionName: string) {
   )
   if (existing) {
     tabs$.activeTabId.set(existing.id)
+    if (isAndroid()) ui$.sidebarCollapsed.set(true)
     return
   }
 

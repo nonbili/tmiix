@@ -1,5 +1,5 @@
 import { useValue } from '@legendapp/state/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   DndContext,
   closestCenter,
@@ -20,6 +20,7 @@ import { restrictToHorizontalAxis } from '@dnd-kit/modifiers'
 import { CSS } from '@dnd-kit/utilities'
 import { PanelLeftClose, PanelLeftOpen, Plus, X } from 'lucide-react'
 import { WindowIsFullscreen } from '../../lib/runtime'
+import { isAndroid } from '../../lib/platform'
 import { isMac } from '../../lib/keybindings'
 import { useContextMenu } from '../../lib/useContextMenu'
 import { pickAndUploadFiles } from '../../lib/upload'
@@ -78,7 +79,11 @@ function tabMenuItems(tab: Tab, idx: number, tabCount: number, onClose: (id: str
 }
 
 function SortableTab({ tab, idx, tabCount, active, onClose, onSelect }: SortableTabProps) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: tab.id })
+  const android = isAndroid()
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: tab.id,
+    disabled: android,
+  })
   const menu = useContextMenu()
 
   const style = {
@@ -101,7 +106,8 @@ function SortableTab({ tab, idx, tabCount, active, onClose, onSelect }: Sortable
         style={style as any}
         {...attributes}
         {...listeners}
-        className={`group relative flex items-center gap-1.5 h-[28px] pl-2.5 pr-1 rounded-[7px] border cursor-move text-xs shrink-0 transition-[background,border-color,color,box-shadow] duration-150 ${
+        data-active-tab={active || undefined}
+        className={`group relative flex items-center gap-1.5 h-[28px] pl-2.5 pr-1 rounded-[7px] border cursor-move text-xs shrink-0 transition-[background,border-color,color,box-shadow] duration-150 ${android ? 'max-w-[min(200px,44vw)] cursor-pointer' : ''} ${
           active
             ? 'bg-accent-soft border-accent-muted/50 text-foreground-strong'
             : 'bg-transparent border-transparent text-foreground-muted hover:bg-elevated/60 hover:text-foreground hover:border-border/70'
@@ -131,10 +137,10 @@ function SortableTab({ tab, idx, tabCount, active, onClose, onSelect }: Sortable
         })()}
         <MiddleTruncate text={tab.label} className="max-w-[160px]" />
         <button
-          className={`w-4 h-4 inline-flex items-center justify-center rounded-[4px] hover:bg-border-strong/70 hover:text-foreground-strong bg-transparent border-0 p-0 ml-0.5 transition-[background,color,opacity] ${
+          className={`${android ? 'w-7 h-7 shrink-0' : 'w-4 h-4'} inline-flex items-center justify-center rounded-[4px] hover:bg-border-strong/70 hover:text-foreground-strong bg-transparent border-0 p-0 ml-0.5 transition-[background,color,opacity] ${
             active
               ? 'text-foreground-muted opacity-100'
-              : 'text-foreground-subtle opacity-0 group-hover:opacity-100'
+              : android ? 'text-foreground-subtle opacity-100' : 'text-foreground-subtle opacity-0 group-hover:opacity-100'
           }`}
           style={{ '--wails-draggable': 'no-drag' } as any}
           onClick={(e) => {
@@ -168,6 +174,18 @@ export function TopBar() {
   const tabs = useValue(tabs$.items)
   const activeTabId = useValue(tabs$.activeTabId)
   const [fullscreen, setFullscreen] = useState(false)
+  const android = isAndroid()
+  const tabStripRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const strip = tabStripRef.current
+    if (!android || !strip) return
+    const reveal = () => strip.querySelector('[data-active-tab]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(strip)
+    return () => observer.disconnect()
+  }, [android, activeTabId, tabs.length])
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -221,9 +239,22 @@ export function TopBar() {
     }
   }, [])
 
+  const newSessionButton = (
+    <button
+      className="w-7 h-7 inline-flex items-center justify-center rounded-[6px] text-foreground-muted hover:text-foreground-strong hover:bg-elevated bg-transparent border border-transparent hover:border-border shrink-0 transform-gpu transition-colors"
+      style={{ '--wails-draggable': 'no-drag' } as any}
+      onClick={() => openPalette('new')}
+      title="New session (Ctrl+T)"
+      aria-label="New session"
+      type="button"
+    >
+      <Plus size={14} strokeWidth={1.8} />
+    </button>
+  )
+
   return (
     <header
-      className={`flex gap-1 bg-surface/95 border-b border-border select-none rounded-none ${
+      className={`flex gap-1 bg-surface/95 ${android ? 'min-w-0 overflow-hidden' : ''} border-b border-border select-none rounded-none ${
         isMac && !fullscreen ? 'h-9 items-center pl-[92px] pr-1' : 'h-9 items-center px-1'
       }`}
       style={isMac ? ({ '--wails-draggable': 'drag' } as any) : undefined}
@@ -240,7 +271,8 @@ export function TopBar() {
       </button>
 
       <div
-        className="flex items-center gap-0.5 min-w-0 overflow-x-auto flex-1"
+        ref={tabStripRef}
+        className={'flex items-center gap-0.5 min-w-0 overflow-x-auto flex-1' + (android ? ' touch-pan-x [scrollbar-width:none]' : '')}
         style={isMac ? ({ '--wails-draggable': 'drag' } as any) : undefined}
       >
         <DndContext
@@ -263,19 +295,11 @@ export function TopBar() {
             ))}
           </SortableContext>
         </DndContext>
-        <button
-          className="w-7 h-7 inline-flex items-center justify-center rounded-[6px] text-foreground-muted hover:text-foreground-strong hover:bg-elevated bg-transparent border border-transparent hover:border-border shrink-0 transform-gpu transition-colors"
-          style={{ '--wails-draggable': 'no-drag' } as any}
-          onClick={() => openPalette('new')}
-          title="New session (Ctrl+T)"
-          aria-label="New session"
-          type="button"
-        >
-          <Plus size={14} strokeWidth={1.8} />
-        </button>
+        {!android && newSessionButton}
       </div>
 
-      <div style={{ '--wails-draggable': 'no-drag' } as any}>
+      {android && newSessionButton}
+      <div className={android ? 'shrink-0' : undefined} style={{ '--wails-draggable': 'no-drag' } as any}>
         <TopBarMenu />
       </div>
     </header>
