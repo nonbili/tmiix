@@ -1,6 +1,7 @@
 import { observable } from '@legendapp/state'
 import { IsNativeSSH, ListSSHKeys } from '../../bindings/tmiix/app'
 import type { SSHKeyInfo, SSHServer } from '../../bindings/tmiix/models'
+import { openRemotePalette } from './ui'
 
 export const sshKeys$ = observable({
   enabled: false,
@@ -17,4 +18,12 @@ export async function loadSSHKeyCapability() {
 
 export async function refreshSSHKeys() {
   sshKeys$.items.set(await ListSSHKeys())
+}
+
+export function openAddServer() {
+  if (sshKeys$.enabled.peek()) {
+    sshKeys$.serverEditor.set({})
+    return
+  }
+  openRemotePalette(true)
 }

@@ -8,8 +8,18 @@ import {
   WriteTab,
 } from '../../bindings/tmiix/app'
 import * as main from '../../bindings/tmiix/models'
-import { normalizeSnippetBody, snippetCommand } from '../lib/snippets'
+import { isAndroid } from '../lib/platform'
+import {
+  canSaveNewTabTarget,
+  defaultNewTabTarget,
+  LOCAL_SHELL_UNAVAILABLE_ANDROID_MESSAGE,
+  normalizeSnippetBody,
+  resolveSnippetRunTarget,
+  snippetCommand,
+} from '../lib/snippets'
+import { getKnownServers } from './servers'
 import { getActiveTab, openLocalShell, openRemoteShell, tabs$ } from './tabs'
+import { showToast } from './toasts'
 import { requestConfirm } from './ui'
 
 export const snippets$ = observable({
@@ -31,11 +41,17 @@ export function toggleRunbook(name: string) {
 
 export async function runSnippet(snippet: main.Snippet) {
   const command = snippetCommand(snippet.body)
+  const resolved = resolveSnippetRunTarget(snippet.tab, snippet.target ?? '', isAndroid())
 
-  if (snippet.tab === 'new-tab') {
+  if (resolved.kind === 'local-unavailable') {
+    showToast('error', LOCAL_SHELL_UNAVAILABLE_ANDROID_MESSAGE)
+    return
+  }
+
+  if (resolved.kind === 'remote' || resolved.kind === 'local') {
     const before = new Set(tabs$.items.peek().map((tab) => tab.id))
-    if (snippet.target) {
-      await openRemoteShell(snippet.target)
+    if (resolved.kind === 'remote') {
+      await openRemoteShell(resolved.target)
     } else {
       await openLocalShell()
     }
@@ -93,16 +109,30 @@ export const snippetEditor$ = observable<SnippetEditorState>({
 })
 
 export function openCreateRunbookDialog() {
-  runbookDialog$.set({ open: true, oldName: null, name: '', tab: 'new-tab', target: '' })
+  const target = defaultNewTabTarget(
+    '',
+    getKnownServers().map((server) => server.name),
+    isAndroid(),
+  )
+  runbookDialog$.set({ open: true, oldName: null, name: '', tab: 'new-tab', target })
 }
 
 export function openEditRunbookDialog(runbook: main.Runbook) {
+  const tab = runbook.tab === 'new-tab' ? 'new-tab' : 'current-tab'
+  const target =
+    tab === 'new-tab'
+      ? defaultNewTabTarget(
+          runbook.target ?? '',
+          getKnownServers().map((server) => server.name),
+          isAndroid(),
+        )
+      : (runbook.target ?? '')
   runbookDialog$.set({
     open: true,
     oldName: runbook.name,
     name: runbook.name,
-    tab: runbook.tab === 'new-tab' ? 'new-tab' : 'current-tab',
-    target: runbook.target ?? '',
+    tab,
+    target,
   })
 }
 
@@ -112,6 +142,9 @@ export function closeRunbookDialog() {
 
 export async function saveRunbookDialog() {
   const state = runbookDialog$.peek()
+  if (!canSaveNewTabTarget(state.tab, state.target, isAndroid())) {
+    throw new Error('Add an SSH server to run in a new tab')
+  }
   await SaveRunbook(state.oldName ?? '', state.name.trim(), state.tab, state.target.trim())
   closeRunbookDialog()
   await refreshSnippets()
@@ -134,13 +167,22 @@ export function openCreateSnippetEditor(runbook: string) {
 }
 
 export function openEditSnippetEditor(snippet: main.Snippet) {
+  const tab = (snippet.ownTab as '' | 'current-tab' | 'new-tab') || ''
+  const target =
+    tab === 'new-tab'
+      ? defaultNewTabTarget(
+          snippet.ownTarget ?? '',
+          getKnownServers().map((server) => server.name),
+          isAndroid(),
+        )
+      : (snippet.ownTarget ?? '')
   snippetEditor$.set({
     open: true,
     runbook: snippet.runbook,
     oldName: snippet.name,
     name: snippet.name,
-    tab: (snippet.ownTab as '' | 'current-tab' | 'new-tab') || '',
-    target: snippet.ownTarget ?? '',
+    tab,
+    target,
     body: snippet.body,
   })
 }
@@ -151,6 +193,9 @@ export function closeSnippetEditor() {
 
 export async function saveSnippetEditor() {
   const state = snippetEditor$.peek()
+  if (!canSaveNewTabTarget(state.tab, state.target, isAndroid())) {
+    throw new Error('Add an SSH server to run in a new tab')
+  }
   const body = normalizeSnippetBody(state.body)
   await SaveSnippet(
     state.runbook,

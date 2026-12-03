@@ -1,7 +1,9 @@
 import { useValue } from '@legendapp/state/react'
 import { ArrowLeft, Play } from 'lucide-react'
-import { useState } from 'react'
-import { getKnownServers } from '../../state/servers'
+import { useEffect, useMemo, useState } from 'react'
+import { isAndroid } from '../../lib/platform'
+import { canSaveNewTabTarget, defaultNewTabTarget, formatInheritedTabLabel } from '../../lib/snippets'
+import { getKnownServers, servers$ } from '../../state/servers'
 import {
   closeSnippetEditor,
   deleteSnippet,
@@ -10,6 +12,7 @@ import {
   saveSnippetEditor,
   snippetEditor$,
 } from '../../state/snippets'
+import { openAddServer } from '../../state/sshKeys'
 import { CodeTextarea } from '../CodeTextarea'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
@@ -17,20 +20,38 @@ import { FieldLabel, Select, TextInput } from '../form/Field'
 
 export function SnippetEditorPane() {
   const state = useValue(snippetEditor$)
+  const servers = useValue(servers$.items)
+  const configHosts = useValue(servers$.configHosts)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [running, setRunning] = useState(false)
 
+  const android = isAndroid()
   const isEdit = state.oldName !== null
-  const knownServers = getKnownServers()
+  const knownServers = useMemo(() => getKnownServers(), [servers, configHosts])
   const defaults = getRunbookDefaults(state.runbook)
-  const inheritedLabel =
-    defaults.tab === 'new-tab' ? `New tab: ${defaults.target || 'Local'}` : 'Current tab'
+  const inheritedLabel = formatInheritedTabLabel(defaults, android)
+  const hasCustomTarget = android && Boolean(state.target.trim()) && !knownServers.some((s) => s.name === state.target)
+  const needsServer = android && state.tab === 'new-tab' && knownServers.length === 0 && !state.target.trim()
+
+  useEffect(() => {
+    if (!android || state.tab !== 'new-tab') return
+    const nextTarget = defaultNewTabTarget(
+      state.target,
+      knownServers.map((server) => server.name),
+      true,
+    )
+    if (nextTarget !== state.target) snippetEditor$.target.set(nextTarget)
+  }, [android, knownServers, state.tab, state.target])
 
   const save = async () => {
     if (saving) return
     if (!state.name.trim()) {
       setError('Name is required')
+      return
+    }
+    if (!canSaveNewTabTarget(state.tab, state.target, android)) {
+      setError('Add an SSH server to run in a new tab')
       return
     }
     setSaving(true)
@@ -88,27 +109,37 @@ export function SnippetEditorPane() {
         />
 
         <div className="flex gap-3 mb-3">
-          <div className="flex-1">
+          <div className="flex-1 min-w-0">
             <FieldLabel>Tab</FieldLabel>
             <Select
               value={state.tab}
-              onChange={(event) =>
-                snippetEditor$.tab.set(event.target.value as '' | 'current-tab' | 'new-tab')
-              }
+              onChange={(event) => {
+                const nextTab = event.target.value as '' | 'current-tab' | 'new-tab'
+                snippetEditor$.tab.set(nextTab)
+                if (android && nextTab === 'new-tab') {
+                  const nextTarget = defaultNewTabTarget(
+                    state.target,
+                    knownServers.map((server) => server.name),
+                    true,
+                  )
+                  if (nextTarget !== state.target) snippetEditor$.target.set(nextTarget)
+                }
+              }}
             >
               <option value="">Inherit ({inheritedLabel})</option>
               <option value="current-tab">Current tab</option>
               <option value="new-tab">New tab</option>
             </Select>
           </div>
-          {state.tab === 'new-tab' ? (
-            <div className="flex-1">
+          {state.tab === 'new-tab' && !needsServer ? (
+            <div className="flex-1 min-w-0">
               <FieldLabel>Target</FieldLabel>
               <Select
                 value={state.target}
                 onChange={(event) => snippetEditor$.target.set(event.target.value)}
               >
-                <option value="">Local</option>
+                {!android ? <option value="">Local</option> : null}
+                {hasCustomTarget ? <option value={state.target}>{state.target}</option> : null}
                 {knownServers.map((server) => (
                   <option key={server.name} value={server.name}>
                     {server.name}
@@ -118,6 +149,15 @@ export function SnippetEditorPane() {
             </div>
           ) : null}
         </div>
+
+        {needsServer ? (
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-[6px] border border-border bg-elevated/60 px-2.5 py-2 text-xs text-foreground-subtle">
+            <span>Add an SSH server to run in a new tab</span>
+            <Button className="shrink-0" onClick={openAddServer}>
+              Add server
+            </Button>
+          </div>
+        ) : null}
 
         <div className="flex items-center justify-between mb-1">
           <label className="text-[11px] text-foreground-subtle">Body</label>
@@ -149,7 +189,7 @@ export function SnippetEditorPane() {
         ) : (
           <span />
         )}
-        <Button variant="primary" onClick={() => void save()} disabled={saving}>
+        <Button variant="primary" onClick={() => void save()} disabled={saving || needsServer}>
           {saving ? 'Saving…' : 'Save'}
         </Button>
       </div>
