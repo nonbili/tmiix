@@ -35,7 +35,8 @@ import { pickAndUploadFiles } from '../../lib/upload'
 import { sessionMatchRank } from '../../lib/search'
 import { OpenSnippetsDir } from '../../../bindings/tmiix/app'
 import { runSnippet, snippets$ } from '../../state/snippets'
-import { ROOT_COMMAND_ITEMS, filterCommandItems, type CommandItemSpec } from './commandItems'
+import { isAndroid } from '../../lib/platform'
+import { getRootCommandItems, filterCommandItems, type CommandItemSpec } from './commandItems'
 import { FooterHint } from './FooterHint'
 
 type CommandItem = CommandItemSpec & {
@@ -203,7 +204,7 @@ export function CommandPalette() {
         )
     } else {
       const activeTab = getActiveTab()
-      const rootItems: CommandItem[] = ROOT_COMMAND_ITEMS.filter(
+      const rootItems: CommandItem[] = getRootCommandItems(isAndroid()).filter(
         (spec) => spec.id !== 'open-tmux-here' || canOpenTmuxHere(activeTab),
       ).map((spec) => ({
         ...spec,

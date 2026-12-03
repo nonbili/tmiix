@@ -7,6 +7,7 @@ import { OpenSettingsFile } from '../../../bindings/tmiix/app'
 import { openAbout, openCommandPalette, openRemotePalette, openShortcuts } from '../../state/ui'
 import { showToast } from '../../state/toasts'
 import { reloadSettings } from '../../lib/reloadSettings'
+import { isAndroid } from '../../lib/platform'
 import { IconButton } from '../button/IconButton'
 
 interface MenuItemProps {
@@ -30,6 +31,7 @@ function MenuItem({ icon, label, onClick }: MenuItemProps) {
 
 export function TopBarMenu() {
   const nativeSSH = useValue(sshKeys$.enabled)
+  const android = isAndroid()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement | null>(null)
 
@@ -110,38 +112,42 @@ export function TopBarMenu() {
             </>
           )}
           <div className="mx-1 my-1 border-t border-border/60" />
-          <MenuItem
-            icon={<Keyboard size={13} strokeWidth={1.7} />}
-            label="Keyboard shortcuts"
-            onClick={() => {
-              close()
-              openShortcuts()
-            }}
-          />
-          <MenuItem
-            icon={<FileSliders size={13} strokeWidth={1.8} />}
-            label="Open settings file"
-            onClick={() => {
-              close()
-              OpenSettingsFile().catch((err) => {
-                const message = err instanceof Error ? err.message : String(err)
-                showToast('error', `Failed to open settings: ${message}`)
-              })
-            }}
-          />
-          <MenuItem
-            icon={<RefreshCw size={13} strokeWidth={1.8} />}
-            label="Reload settings"
-            onClick={() => {
-              close()
-              reloadSettings()
-                .then(() => showToast('success', 'Settings reloaded'))
-                .catch((err) => {
-                  const message = err instanceof Error ? err.message : String(err)
-                  showToast('error', `Failed to reload settings: ${message}`)
-                })
-            }}
-          />
+          {!android && (
+            <>
+              <MenuItem
+                icon={<Keyboard size={13} strokeWidth={1.7} />}
+                label="Keyboard shortcuts"
+                onClick={() => {
+                  close()
+                  openShortcuts()
+                }}
+              />
+              <MenuItem
+                icon={<FileSliders size={13} strokeWidth={1.8} />}
+                label="Open settings file"
+                onClick={() => {
+                  close()
+                  OpenSettingsFile().catch((err) => {
+                    const message = err instanceof Error ? err.message : String(err)
+                    showToast('error', `Failed to open settings: ${message}`)
+                  })
+                }}
+              />
+              <MenuItem
+                icon={<RefreshCw size={13} strokeWidth={1.8} />}
+                label="Reload settings"
+                onClick={() => {
+                  close()
+                  reloadSettings()
+                    .then(() => showToast('success', 'Settings reloaded'))
+                    .catch((err) => {
+                      const message = err instanceof Error ? err.message : String(err)
+                      showToast('error', `Failed to reload settings: ${message}`)
+                    })
+                }}
+              />
+            </>
+          )}
           <MenuItem
             icon={<Info size={13} strokeWidth={1.7} />}
             label="About"
@@ -150,15 +156,19 @@ export function TopBarMenu() {
               openAbout()
             }}
           />
-          <div className="mx-1 my-1 border-t border-border/60" />
-          <MenuItem
-            icon={<Power size={13} strokeWidth={1.7} />}
-            label="Quit"
-            onClick={() => {
-              close()
-              Quit()
-            }}
-          />
+          {!android && (
+            <>
+              <div className="mx-1 my-1 border-t border-border/60" />
+              <MenuItem
+                icon={<Power size={13} strokeWidth={1.7} />}
+                label="Quit"
+                onClick={() => {
+                  close()
+                  Quit()
+                }}
+              />
+            </>
+          )}
         </div>
       ) : null}
     </div>

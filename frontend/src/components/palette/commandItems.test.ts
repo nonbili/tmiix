@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { filterCommandItems } from './commandItems'
+import { ROOT_COMMAND_ITEMS, filterCommandItems, getRootCommandItems } from './commandItems'
 
 const item = (label: string, aliases: string[] = [], detail = '') => ({ label, aliases, detail })
 
@@ -23,5 +23,21 @@ describe('filterCommandItems', () => {
     const items = [item('First', ['light']), item('Second', ['night'])]
 
     expect(filterCommandItems(items, 'ight')).toEqual(items)
+  })
+})
+
+describe('getRootCommandItems', () => {
+  it('returns all root commands on desktop', () => {
+    expect(getRootCommandItems(false)).toEqual(ROOT_COMMAND_ITEMS)
+  })
+
+  it('hides desktop-only commands on Android', () => {
+    const ids = getRootCommandItems(true).map(({ id }) => id)
+    expect(ids).not.toContain('toggle-fullscreen')
+    expect(ids).not.toContain('open-snippets-folder')
+    expect(ids).not.toContain('reload-settings')
+    expect(ids).not.toContain('quit-app')
+    expect(ids).toContain('about')
+    expect(ids).toContain('change-theme')
   })
 })

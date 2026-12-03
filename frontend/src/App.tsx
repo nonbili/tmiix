@@ -42,7 +42,7 @@ function App() {
       <AskpassDialog />
       <ConfirmDialog />
       <AboutDialog />
-      <ShortcutsDialog />
+      {!isAndroid() && <ShortcutsDialog />}
       <RunbookDialog />
       <Toaster />
     </div>

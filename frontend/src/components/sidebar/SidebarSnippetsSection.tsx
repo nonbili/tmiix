@@ -1,6 +1,7 @@
 import { useValue } from '@legendapp/state/react'
 import { FolderOpen, Plus, RefreshCw } from 'lucide-react'
 import { OpenSnippetsDir } from '../../../bindings/tmiix/app'
+import { isAndroid } from '../../lib/platform'
 import { openCreateRunbookDialog, refreshSnippets, snippetEditor$, snippets$ } from '../../state/snippets'
 import { IconButton } from '../button/IconButton'
 import { SidebarRunbookSection } from './SidebarRunbookSection'
@@ -33,13 +34,15 @@ export function SidebarSnippetsSection() {
             className="text-foreground-subtle hover:text-foreground"
             onClick={() => void refreshSnippets()}
           />
-          <IconButton
-            icon={<FolderOpen size={14} strokeWidth={1.7} />}
-            title="Show in folder"
-            size={16}
-            className="text-foreground-subtle hover:text-foreground"
-            onClick={() => void OpenSnippetsDir()}
-          />
+          {!isAndroid() && (
+            <IconButton
+              icon={<FolderOpen size={14} strokeWidth={1.7} />}
+              title="Show in folder"
+              size={16}
+              className="text-foreground-subtle hover:text-foreground"
+              onClick={() => void OpenSnippetsDir()}
+            />
+          )}
         </div>
       </div>
 

@@ -1,6 +1,7 @@
 import { useValue } from '@legendapp/state/react'
 import { useEffect } from 'react'
 import { WindowFullscreen, WindowIsFullscreen, WindowUnfullscreen } from '../../lib/runtime'
+import { isAndroid } from '../../lib/platform'
 import { matchAction } from '../../lib/keybindings'
 import { sessionMatchRank } from '../../lib/search'
 import { servers$ } from '../../state/servers'
@@ -9,7 +10,7 @@ import { snippets$ } from '../../state/snippets'
 import { closeTab, cycleActiveTab, getActiveTab, setActiveTabId, tabs$ } from '../../state/tabs'
 import { TERMINAL_THEMES } from '../../themes'
 import { UI_THEMES } from '../../uiThemes'
-import { ROOT_COMMAND_ITEMS, filterCommandItems } from '../palette/commandItems'
+import { getRootCommandItems, filterCommandItems } from '../palette/commandItems'
 import {
   closeCommandPalette,
   closePalette,
@@ -46,7 +47,7 @@ function getCommandPaletteItemCount(mode: 'root' | 'theme' | 'ui-theme' | 'snipp
     if (!normalizedQuery) return entries.length
     return entries.filter((entry) => sessionMatchRank(entry, normalizedQuery) !== null).length
   } else {
-    items = ROOT_COMMAND_ITEMS
+    items = getRootCommandItems(isAndroid())
   }
   return filterCommandItems(items, query).length
 }
@@ -135,6 +136,7 @@ export function AppHotkeys() {
         return
       }
       if (action === 'window.fullscreen') {
+        if (isAndroid()) return
         event.preventDefault()
         event.stopPropagation()
         void WindowIsFullscreen().then((isFullscreen) => {

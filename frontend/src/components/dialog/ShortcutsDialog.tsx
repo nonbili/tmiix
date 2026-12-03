@@ -3,6 +3,7 @@ import { useValue } from '@legendapp/state/react'
 import { X } from 'lucide-react'
 import { closeShortcuts, ui$ } from '../../state/ui'
 import { formatActionParts, KeybindingAction } from '../../lib/keybindings'
+import { isAndroid } from '../../lib/platform'
 import { KbdShortcut } from '../KbdShortcut'
 
 type ShortcutGroup = {
@@ -69,7 +70,7 @@ export function ShortcutsDialog() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [open])
 
-  if (!open) return null
+  if (!open || isAndroid()) return null
 
   return (
     <div className="fixed inset-0 grid place-items-center z-50 bg-overlay backdrop-blur-sm px-4">

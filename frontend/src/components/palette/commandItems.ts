@@ -6,6 +6,7 @@ export type CommandItemSpec = {
   detail: string
   aliases: string[]
   shortcut?: KeybindingAction
+  desktopOnly?: boolean
 }
 
 export const ROOT_COMMAND_ITEMS: CommandItemSpec[] = [
@@ -61,6 +62,7 @@ export const ROOT_COMMAND_ITEMS: CommandItemSpec[] = [
     detail: 'Enter or leave fullscreen mode',
     aliases: ['fullscreen', 'window', 'maximize'],
     shortcut: 'window.fullscreen',
+    desktopOnly: true,
   },
   {
     id: 'change-theme',
@@ -91,12 +93,14 @@ export const ROOT_COMMAND_ITEMS: CommandItemSpec[] = [
     label: 'Open snippets folder',
     detail: 'Reveal the runbooks/snippets directory',
     aliases: ['snippet', 'runbook', 'folder', 'open'],
+    desktopOnly: true,
   },
   {
     id: 'reload-settings',
     label: 'Reload settings',
     detail: 'Re-read settings.toml, the themes folder, and snippets',
     aliases: ['reload', 'settings', 'refresh', 'themes', 'keybindings', 'snippets'],
+    desktopOnly: true,
   },
   {
     id: 'about',
@@ -109,8 +113,13 @@ export const ROOT_COMMAND_ITEMS: CommandItemSpec[] = [
     label: 'Quit tmiix',
     detail: 'Exit the application',
     aliases: ['quit', 'exit', 'close app'],
+    desktopOnly: true,
   },
 ]
+
+export function getRootCommandItems(android: boolean): CommandItemSpec[] {
+  return android ? ROOT_COMMAND_ITEMS.filter((item) => !item.desktopOnly) : ROOT_COMMAND_ITEMS
+}
 
 export function filterCommandItems<T extends { label: string; detail: string; aliases: string[] }>(
   items: T[],
