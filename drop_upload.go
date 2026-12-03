@@ -6,9 +6,7 @@ import (
 	"io"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
-	goruntime "runtime"
 	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -79,9 +77,7 @@ func (a *App) UploadDroppedFiles(tabId, kind, sessionName string, paths []string
 	pid := 0
 	if ok {
 		serverName = s.serverName
-		if s.cmd != nil && s.cmd.Process != nil {
-			pid = s.cmd.Process.Pid
-		}
+		pid = s.pid
 	}
 	a.mu.Unlock()
 	if !ok {
@@ -158,38 +154,12 @@ func (a *App) UploadDroppedFiles(tabId, kind, sessionName string, paths []string
 // no observable cwd, so fall back to the remote home directory.
 func (a *App) resolveDropCwd(sessionName, serverName string, srv *SSHServer, pid int) (string, error) {
 	if serverName == "" {
-		if sessionName != "" {
-			// The "=" prefix forces an exact session-name match; the trailing
-			// ":" makes the target parse as a session (resolving to its active
-			// pane) — without it, tmux 3.6a expands all format variables to
-			// empty for "="-prefixed targets.
-			cmd := exec.Command("tmux", "display-message", "-p", "-t", "="+sessionName+":", "#{pane_current_path}")
-			cmd.Env = termEnv()
-			out, err := cmd.Output()
-			if err != nil {
-				return "", fmt.Errorf("tmux pane cwd lookup failed: %w", err)
-			}
-			dir := strings.TrimSpace(string(out))
-			if dir == "" {
-				return "", fmt.Errorf("tmux reported no cwd for session %q", sessionName)
-			}
-			return dir, nil
-		}
-		if dir := localShellCwd(pid); dir != "" {
-			return dir, nil
-		}
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		return home, nil
+		return resolveLocalDropCwd(sessionName, pid)
 	}
 
 	if sessionName != "" {
-		args := append(srv.sshArgs(false, true), remoteCommand("tmux", "display-message", "-p", "-t", "="+sessionName+":", "#{pane_current_path}"))
-		cmd := shellWrappedSSH(args)
-		cmd.Env = termEnv()
-		out, err := a.runSSHPty(cmd, serverName)
+		command := remoteCommand("tmux", "display-message", "-p", "-t", "="+sessionName+":", "#{pane_current_path}")
+		out, err := a.remoteTransport().run(a.sshContext(), *srv, command, true)
 		if err != nil {
 			return "", fmt.Errorf("remote tmux pane cwd lookup failed: %w", err)
 		}
@@ -202,33 +172,6 @@ func (a *App) resolveDropCwd(sessionName, serverName string, srv *SSHServer, pid
 	// Plain remote shell: the shell runs on the server, so its cwd is not
 	// observable from here. Fall back to the remote home directory.
 	return "~", nil
-}
-
-// localShellCwd returns the current working directory of the local shell
-// process, or "" when it cannot be determined.
-func localShellCwd(pid int) string {
-	if pid <= 0 {
-		return ""
-	}
-	if goruntime.GOOS == "linux" {
-		dir, err := os.Readlink(fmt.Sprintf("/proc/%d/cwd", pid))
-		if err != nil {
-			return ""
-		}
-		return dir
-	}
-	if goruntime.GOOS == "darwin" {
-		out, err := exec.Command("lsof", "-a", "-p", fmt.Sprintf("%d", pid), "-d", "cwd", "-Fn").Output()
-		if err != nil {
-			return ""
-		}
-		for _, line := range strings.Split(string(out), "\n") {
-			if rest, ok := strings.CutPrefix(line, "n"); ok {
-				return strings.TrimSpace(rest)
-			}
-		}
-	}
-	return ""
 }
 
 func copyLocalFile(src, destDir string, overwrite bool) error {

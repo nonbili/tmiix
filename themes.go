@@ -82,11 +82,11 @@ type alacrittyAnsi struct {
 }
 
 func userThemesDir() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := appConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "tmiix", "themes"), nil
+	return filepath.Join(dir, "themes"), nil
 }
 
 // loadThemes returns embedded defaults overlaid by ~/.config/tmiix/themes.

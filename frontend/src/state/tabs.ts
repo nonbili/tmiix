@@ -1,3 +1,4 @@
+import { isAndroid } from '../lib/platform'
 import { observable } from '@legendapp/state'
 import {
   AttachRemoteSession,
@@ -199,6 +200,7 @@ export function reorderTabs(fromIndex: number, toIndex: number) {
 }
 
 export async function openLocalShell() {
+  if (isAndroid()) return
   const id = nextSessionTabId('shell', 'local')
   const newTab: Tab = {
     id,
@@ -234,6 +236,7 @@ export async function openRemoteShell(serverName: string) {
 
   try {
     await OpenRemoteShell(id, serverName)
+    if (isAndroid()) ui$.sidebarCollapsed.set(true)
   } catch (error) {
     tabs$.items.set((current) => current.filter((tab) => tab.id !== id))
     console.error('open remote shell failed', error)
@@ -360,6 +363,7 @@ export async function attachRemote(serverName: string, sessionName: string) {
 
   try {
     await AttachRemoteSession(id, serverName, sessionName)
+    if (isAndroid()) ui$.sidebarCollapsed.set(true)
   } catch (error) {
     tabs$.items.set((current) => current.filter((tab) => tab.id !== id))
     console.error('remote attach failed', error)

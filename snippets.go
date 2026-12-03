@@ -56,11 +56,11 @@ func snippetsRootDir() (string, error) {
 	if settings.SnippetsPath != "" {
 		return settings.SnippetsPath, nil
 	}
-	dir, err := os.UserConfigDir()
+	dir, err := appConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "tmiix", "snippets"), nil
+	return filepath.Join(dir, "snippets"), nil
 }
 
 // ListRunbooks reads the snippets root directory and returns one Runbook per

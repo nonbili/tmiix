@@ -1,20 +1,14 @@
 package main
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
-
-	"github.com/creack/pty"
 )
 
 type SSHServer struct {
@@ -31,11 +25,11 @@ type SSHServer struct {
 }
 
 func serversConfigPath() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := appConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "tmiix", "servers.json"), nil
+	return filepath.Join(dir, "servers.json"), nil
 }
 
 func loadServers() ([]SSHServer, error) {
@@ -149,47 +143,6 @@ func (a *App) findServer(name string) (*SSHServer, error) {
 	return nil, fmt.Errorf("server %q not found", name)
 }
 
-// sshArgs builds the argument list for ssh, excluding the final remote command.
-// If interactive is true, includes -tt to force pty allocation. If
-// promptPassphrase is false for a non-interactive command, OpenSSH batch mode is
-// enabled so passive probes cannot raise tmiix's askpass dialog.
-func (s *SSHServer) sshArgs(interactive, promptPassphrase bool) []string {
-	args := []string{}
-	if interactive {
-		args = append(args, "-tt", "-o", "ConnectTimeout=15")
-	} else {
-		// Limit to pubkey so the only interactive prompt we might hit is a
-		// passphrase for a locked key — which we intercept via the pty.
-		args = append(args, "-o", "PreferredAuthentications=publickey")
-		if !promptPassphrase {
-			args = append(args, "-o", "BatchMode=yes")
-		}
-	}
-	// Detect dropped connections (e.g. after suspend/resume) in ~30s so the UI
-	// can auto-reconnect promptly: 3 missed 10s probes.
-	args = append(args, "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3")
-	// Try to forward our program identity and color support.
-	args = append(args, "-o", "SendEnv=COLORTERM TERM_PROGRAM")
-
-	if s.FromConfig {
-		// Use the Host alias so OpenSSH applies the full ssh_config block.
-		args = append(args, s.Name)
-		return args
-	}
-	if s.Port > 0 {
-		args = append(args, "-p", fmt.Sprintf("%d", s.Port))
-	}
-	if s.IdentityFile != "" {
-		args = append(args, "-i", s.IdentityFile)
-	}
-	target := s.Host
-	if s.User != "" {
-		target = s.User + "@" + s.Host
-	}
-	args = append(args, target)
-	return args
-}
-
 func shellQuote(s string) string {
 	if s == "" {
 		return "''"
@@ -214,20 +167,6 @@ func remoteCommand(args ...string) string {
 	return strings.Join(quoted, " ")
 }
 
-// shellWrappedSSH launches ssh as a forked child of /bin/sh instead of as the
-// pty's direct child. This matches how an interactive shell runs ssh, which is
-// the configuration ssh itself needs for controlling-terminal detection to
-// succeed (and thus to prompt for key passphrases).
-//
-// The multi-statement script prevents /bin/sh from exec-optimizing ssh in
-// place; that would make it equivalent to launching ssh directly and defeats
-// the purpose of the wrapper.
-func shellWrappedSSH(args []string) *exec.Cmd {
-	script := "ssh \"$@\"\nexit \"$?\""
-	shArgs := append([]string{"-c", script, "sh"}, args...)
-	return exec.Command("/bin/sh", shArgs...)
-}
-
 func (a *App) ListRemoteSessions(serverName string) ([]string, error) {
 	return a.listRemoteSessions(serverName, true)
 }
@@ -241,10 +180,7 @@ func (a *App) listRemoteSessions(serverName string, promptPassphrase bool) ([]st
 	if err != nil {
 		return nil, err
 	}
-	args := append(s.sshArgs(false, promptPassphrase), remoteCommand("tmux", "list-sessions", "-F", "#{session_name}"))
-	cmd := shellWrappedSSH(args)
-	cmd.Env = termEnv()
-	out, err := a.runSSHPty(cmd, serverName)
+	out, err := a.remoteTransport().run(a.sshContext(), *s, remoteCommand("tmux", "list-sessions", "-F", "#{session_name}"), promptPassphrase)
 	if err != nil {
 		// tmux exits non-zero if no sessions; treat that as empty.
 		// Different tmux versions phrase "no server running" differently:
@@ -271,10 +207,7 @@ func (a *App) AttachRemoteSession(tabId, serverName, sessionName string) error {
 	if err != nil {
 		return err
 	}
-	args := append(s.sshArgs(true, true), remoteAttachCommand(sessionName))
-	cmd := shellWrappedSSH(args)
-	cmd.Env = termEnv()
-	return a.startTab(tabId, cmd, true /* watchPassphrase */, serverName, true /* expectTTYMarker */)
+	return a.openRemoteTab(tabId, *s, remoteAttachCommand(sessionName))
 }
 
 func (a *App) KillRemoteSession(serverName, sessionName string) error {
@@ -286,10 +219,7 @@ func (a *App) KillRemoteSession(serverName, sessionName string) error {
 	if err != nil {
 		return err
 	}
-	args := append(s.sshArgs(false, true), remoteCommand("tmux", "kill-session", "-t", sessionName))
-	cmd := shellWrappedSSH(args)
-	cmd.Env = termEnv()
-	_, err = a.runSSHPty(cmd, serverName)
+	_, err = a.remoteTransport().run(a.sshContext(), *s, remoteCommand("tmux", "kill-session", "-t", sessionName), true)
 	return err
 }
 
@@ -305,10 +235,7 @@ func (a *App) detectRemoteTabSession(serverName, remoteTTY string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	args := append(s.sshArgs(false, false), remoteCommand("tmux", "list-clients", "-F", clientTTYFormat))
-	cmd := shellWrappedSSH(args)
-	cmd.Env = termEnv()
-	out, err := a.runSSHPty(cmd, serverName)
+	out, err := a.remoteTransport().run(a.sshContext(), *s, remoteCommand("tmux", "list-clients", "-F", clientTTYFormat), false)
 	if err != nil {
 		return "", nil
 	}
@@ -337,102 +264,14 @@ func (a *App) OpenRemoteShell(tabId, serverName string) error {
 	if err != nil {
 		return err
 	}
-	args := append(s.sshArgs(true, true), remoteShellScript)
-	cmd := shellWrappedSSH(args)
-	cmd.Env = termEnv()
-	return a.startTab(tabId, cmd, true /* watchPassphrase */, serverName, true /* expectTTYMarker */)
+	return a.openRemoteTab(tabId, *s, remoteShellScript)
 }
 
-// runSSHPty runs a non-interactive ssh command under a pty so that passphrase
-// prompts can be intercepted and relayed to the UI. Returns the non-prompt
-// output. owner is used as the passphrase registry owner (so pending prompts
-// can be cancelled if the request is abandoned).
-func (a *App) runSSHPty(cmd *exec.Cmd, owner string) ([]byte, error) {
-	ptmx, err := pty.Start(cmd)
-	if err != nil {
-		log.Printf("ssh pty start failed owner=%s cmd=%s err=%v", owner, cmd.Path, err)
-		return nil, err
-	}
-	defer func() {
-		_ = ptmx.Close()
-		a.passphrases.cancelFor(owner)
-	}()
-
-	var (
-		collected bytes.Buffer
-		lineBuf   []byte
-	)
-	buf := make([]byte, 4096)
-	for {
-		_ = ptmx.SetReadDeadline(time.Now().Add(2 * time.Minute))
-		n, rerr := ptmx.Read(buf)
-		if n > 0 {
-			lineBuf = append(lineBuf, buf[:n]...)
-			for {
-				idx := bytes.Index(lineBuf, passphraseTrigger)
-				if idx < 0 {
-					collected.Write(lineBuf)
-					lineBuf = lineBuf[:0]
-					break
-				}
-				tail := lineBuf[idx+len(passphraseTrigger):]
-				endRel := bytes.Index(tail, []byte("': "))
-				if endRel < 0 {
-					collected.Write(lineBuf[:idx])
-					lineBuf = append(lineBuf[:0], lineBuf[idx:]...)
-					break
-				}
-				promptEnd := idx + len(passphraseTrigger) + endRel + len("': ")
-				prompt := string(lineBuf[idx : promptEnd-1])
-
-				if !isLocalPassphrasePrompt(prompt) {
-					// Not a local key — leave the prompt in the captured
-					// output rather than hijacking it into the UI.
-					collected.Write(lineBuf[:promptEnd])
-					lineBuf = append(lineBuf[:0], lineBuf[promptEnd:]...)
-					continue
-				}
-
-				collected.Write(lineBuf[:idx])
-				lineBuf = append(lineBuf[:0], lineBuf[promptEnd:]...)
-
-				reply := a.passphrases.request(a.ctx, owner, prompt)
-				val, ok := <-reply
-				if !ok {
-					log.Printf("ssh passphrase cancelled owner=%s", owner)
-					_ = cmd.Process.Kill()
-					return nil, errors.New("cancelled")
-				}
-				if _, werr := ptmx.Write([]byte(val + "\n")); werr != nil {
-					log.Printf("ssh passphrase write failed owner=%s err=%v", owner, werr)
-					return nil, werr
-				}
-			}
-		}
-		if rerr != nil {
-			if rerr == io.EOF || errors.Is(rerr, os.ErrClosed) {
-				break
-			}
-			// EIO on pty after child exits is expected on Linux.
-			if strings.Contains(rerr.Error(), "input/output error") {
-				break
-			}
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-			log.Printf("ssh pty read failed owner=%s err=%v", owner, rerr)
-			return nil, rerr
-		}
-	}
-	if werr := cmd.Wait(); werr != nil {
-		out := strings.TrimSpace(collected.String())
-		if out == "" {
-			log.Printf("ssh command failed owner=%s err=%v", owner, werr)
-			return nil, werr
-		}
-		log.Printf("ssh command failed owner=%s err=%v output=%q", owner, werr, out)
-		return nil, fmt.Errorf("%s", out)
-	}
-	// ssh over pty tends to insert CR before LF — normalize.
-	cleaned := bytes.ReplaceAll(collected.Bytes(), []byte("\r\n"), []byte("\n"))
-	return cleaned, nil
+func (a *App) openRemoteTab(tabID string, server SSHServer, command string) error {
+	transport := a.remoteTransport()
+	watchPassphrase := transport != &a.nativeSSH
+	return a.openTab(tabID, server.Name, watchPassphrase, true, func(ctx context.Context) (terminalStream, string, int, error) {
+		stream, err := transport.open(ctx, server, command, tabID)
+		return stream, "", 0, err
+	})
 }

@@ -24,6 +24,9 @@ snippets_path = ""
 # needing the terminal.copy keybinding. Set to false to only copy explicitly.
 copy_on_select = true
 
+# Desktop SSH backend. Set to "native" to use in-process SSH, then restart.
+ssh_backend = "openssh"
+
 [font]
 # Terminal font family. Keep quotes around comma-separated fallback lists.
 family = '"JetBrains Mono", "SF Mono", "Menlo", "Consolas", monospace'

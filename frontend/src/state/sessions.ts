@@ -1,3 +1,4 @@
+import { isAndroid } from '../lib/platform'
 import { observable } from '@legendapp/state'
 import { ListRemoteSessions, ListRemoteSessionsQuiet, ListSessions } from '../../bindings/tmiix/app'
 import { sessionMatchesQuery, sessionMatchRank } from '../lib/search'
@@ -12,6 +13,7 @@ export const sessions$ = observable({
 })
 
 export async function refreshSessions() {
+  if (isAndroid()) return
   try {
     sessions$.items.set(await ListSessions())
   } catch {
@@ -171,7 +173,7 @@ export function getPaletteItems(): PaletteItem[] {
 
   const shell: PaletteItem[] = []
   const localShell: PaletteItem = { kind: 'shell-local' }
-  if (sessionMatchesQuery(paletteItemLabel(localShell), query)) {
+  if (!isAndroid() && sessionMatchesQuery(paletteItemLabel(localShell), query)) {
     shell.push(localShell)
   }
   for (const server of servers) {

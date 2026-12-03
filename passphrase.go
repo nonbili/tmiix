@@ -4,14 +4,19 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 )
 
 type passphraseRequest struct {
-	id     string
-	owner  string // tabId, or empty for one-shot (e.g. ListRemoteSessions)
-	prompt string
-	reply  chan string
+	id           string
+	owner        string // tabId, or empty for one-shot (e.g. ListRemoteSessions)
+	prompt       string
+	reply        chan string
+	cacheInAgent bool
 }
 
 type passphraseRegistry struct {
@@ -27,13 +32,32 @@ func newPassphraseRegistry() *passphraseRegistry {
 // should read from to receive the passphrase. The channel is closed (yielding
 // ok=false) if the request is cancelled.
 func (r *passphraseRegistry) request(ctx context.Context, owner, prompt string) <-chan string {
+	return r.register(owner, prompt, true).reply
+}
+
+func (r *passphraseRegistry) requestNative(ctx context.Context, owner, path string) (string, error) {
+	req := r.register(owner, "Enter passphrase for key '"+path+"'", false)
+	defer r.cancel(req.id)
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case val, ok := <-req.reply:
+		if !ok {
+			return "", errors.New("SSH passphrase cancelled")
+		}
+		return val, nil
+	}
+}
+
+func (r *passphraseRegistry) register(owner, prompt string, cacheInAgent bool) *passphraseRequest {
 	var buf [8]byte
 	_, _ = rand.Read(buf[:])
 	req := &passphraseRequest{
-		id:     hex.EncodeToString(buf[:]),
-		owner:  owner,
-		prompt: prompt,
-		reply:  make(chan string, 1),
+		id:           hex.EncodeToString(buf[:]),
+		owner:        owner,
+		prompt:       prompt,
+		reply:        make(chan string, 1),
+		cacheInAgent: cacheInAgent,
 	}
 	r.mu.Lock()
 	r.pending[req.id] = req
@@ -42,7 +66,7 @@ func (r *passphraseRegistry) request(ctx context.Context, owner, prompt string) 
 		"id":     req.id,
 		"prompt": prompt,
 	})
-	return req.reply
+	return req
 }
 
 // resolve delivers value to the waiter and returns the original prompt (if any)
@@ -57,7 +81,10 @@ func (r *passphraseRegistry) resolve(id, value string) string {
 	}
 	req.reply <- value
 	close(req.reply)
-	return req.prompt
+	if req.cacheInAgent {
+		return req.prompt
+	}
+	return ""
 }
 
 func (r *passphraseRegistry) cancel(id string) {
@@ -97,4 +124,43 @@ func (a *App) SubmitPassphrase(id, value string) {
 
 func (a *App) CancelPassphrase(id string) {
 	a.passphrases.cancel(id)
+}
+
+// parsePassphraseKeyPath extracts /path from "Enter passphrase for key '/path'".
+func parsePassphraseKeyPath(prompt string) string {
+	const pfx = "Enter passphrase for key '"
+	i := strings.Index(prompt, pfx)
+	if i < 0 {
+		return ""
+	}
+	rest := prompt[i+len(pfx):]
+	j := strings.LastIndex(rest, "'")
+	if j < 0 {
+		return ""
+	}
+	return rest[:j]
+}
+
+// isLocalPassphrasePrompt reports whether a captured passphrase prompt concerns
+// a key file that exists on the machine running tmiix. We only intercept prompts
+// for local keys: those are the ones our local ssh client raises while
+// connecting (and the only ones addKeyToAgent can cache via local ssh-add). A
+// prompt naming a path that does not exist locally — e.g. a "/Users/..." path
+// seen on a Linux host — was produced by a program running inside the remote
+// session and must be left in the terminal for the user to answer there.
+func isLocalPassphrasePrompt(prompt string) bool {
+	keyPath := parsePassphraseKeyPath(prompt)
+	if keyPath == "" {
+		return false
+	}
+	if strings.HasPrefix(keyPath, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			keyPath = filepath.Join(home, keyPath[2:])
+		}
+	}
+	if !filepath.IsAbs(keyPath) {
+		return false
+	}
+	_, err := os.Stat(keyPath)
+	return err == nil
 }

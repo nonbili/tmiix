@@ -1,0 +1,421 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/user"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
+	"golang.org/x/crypto/ssh/knownhosts"
+)
+
+const nativeSSHTimeout = 15 * time.Second
+
+type nativeTransport struct {
+	prompt func(ctx context.Context, owner, path string) (string, error)
+
+	mu         sync.Mutex
+	clients    map[SSHServer]*ssh.Client
+	connecting map[SSHServer]*nativeConnectionAttempt
+	signers    map[string]cachedSSHSigner
+	closed     bool
+}
+
+type nativeConnectionAttempt struct {
+	done   chan struct{}
+	client *ssh.Client
+	err    error
+	prompt bool
+}
+
+type cachedSSHSigner struct {
+	digest [sha256.Size]byte
+	signer ssh.Signer
+}
+
+func (t *nativeTransport) client(ctx context.Context, server SSHServer, owner string, prompt bool) (*ssh.Client, error) {
+	for {
+		t.mu.Lock()
+		if t.closed || ctx.Err() != nil {
+			t.mu.Unlock()
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return nil, context.Canceled
+		}
+		if client := t.clients[server]; client != nil {
+			t.mu.Unlock()
+			return client, nil
+		}
+		if pending := t.connecting[server]; pending != nil {
+			t.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-pending.done:
+				// An interactive caller can retry a failed quiet handshake with
+				// prompting enabled. Quiet callers only share the result.
+				if pending.err != nil && prompt && !pending.prompt {
+					continue
+				}
+				return pending.client, pending.err
+			}
+		}
+		if t.connecting == nil {
+			t.connecting = make(map[SSHServer]*nativeConnectionAttempt)
+			t.clients = make(map[SSHServer]*ssh.Client)
+		}
+		pending := &nativeConnectionAttempt{done: make(chan struct{}), prompt: prompt}
+		t.connecting[server] = pending
+		t.mu.Unlock()
+
+		client, err := t.dial(ctx, server, owner, prompt)
+		t.mu.Lock()
+		if err == nil {
+			if t.closed || ctx.Err() != nil {
+				_ = client.Close()
+				client, err = nil, context.Canceled
+			} else {
+				t.clients[server] = client
+				done := make(chan struct{})
+				go t.watchClient(server, client, done)
+				go keepNativeSSHAlive(client, done)
+			}
+		}
+		pending.client, pending.err = client, err
+		delete(t.connecting, server)
+		close(pending.done)
+		t.mu.Unlock()
+		return client, err
+	}
+}
+
+func (t *nativeTransport) watchClient(server SSHServer, client *ssh.Client, done chan<- struct{}) {
+	_ = client.Wait()
+	close(done)
+	t.forgetClient(server, client)
+}
+
+func (t *nativeTransport) forgetClient(server SSHServer, client *ssh.Client) {
+	t.mu.Lock()
+	if t.clients[server] == client {
+		delete(t.clients, server)
+	}
+	t.mu.Unlock()
+	_ = client.Close()
+}
+
+func (t *nativeTransport) close() {
+	t.mu.Lock()
+	t.closed = true
+	clients := t.clients
+	t.clients = nil
+	t.signers = nil
+	t.mu.Unlock()
+	for _, client := range clients {
+		_ = client.Close()
+	}
+}
+
+func keepNativeSSHAlive(client *ssh.Client, done <-chan struct{}) {
+	const interval = 10 * time.Second
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	// At most one request can be outstanding because SSH global replies are
+	// ordered. Close after three ticks without a reply, including the send.
+	var reply <-chan error
+	missed := 0
+	for {
+		select {
+		case <-done:
+			return
+		case err := <-reply:
+			if err != nil {
+				return
+			}
+			reply = nil
+			missed = 0
+		case <-ticker.C:
+			if reply == nil {
+				result := make(chan error, 1)
+				reply = result
+				go func() {
+					// A server that rejects the request is still alive.
+					_, _, err := client.SendRequest("keepalive@openssh.com", true, nil)
+					result <- err
+				}()
+			}
+			missed++
+			if missed >= 3 {
+				_ = client.Close()
+				return
+			}
+		}
+	}
+}
+
+func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner string, prompt bool) (*ssh.Client, error) {
+	sshDir, err := sshDirectory()
+	if err != nil {
+		return nil, err
+	}
+	host := strings.TrimPrefix(strings.TrimSuffix(server.Host, "]"), "[")
+	port := server.Port
+	if port == 0 {
+		port = 22
+	}
+	address := net.JoinHostPort(host, strconv.Itoa(port))
+	username := server.User
+	if username == "" {
+		localUser, err := user.Current()
+		if err != nil {
+			return nil, fmt.Errorf("determine SSH user: %w", err)
+		}
+		username = localUser.Username
+	}
+	knownHostsPath := filepath.Join(sshDir, "known_hosts")
+	verify, err := knownhosts.New(knownHostsPath)
+	if err != nil {
+		return nil, fmt.Errorf("load SSH host keys: %w", err)
+	}
+	config := &ssh.ClientConfig{
+		User: username,
+		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+			err := verify(hostname, remote, key)
+			var keyErr *knownhosts.KeyError
+			if errors.As(err, &keyErr) {
+				if len(keyErr.Want) == 0 {
+					// TODO: Offer an explicit host-key trust prompt.
+					return fmt.Errorf("unknown SSH host key for %s in %s (%s)", address, knownHostsPath, ssh.FingerprintSHA256(key))
+				}
+				return fmt.Errorf("SSH host key mismatch for %s in %s: %w", address, knownHostsPath, err)
+			}
+			return err
+		},
+	}
+
+	dialer := net.Dialer{Timeout: nativeSSHTimeout}
+	conn, err := dialer.DialContext(ctx, "tcp", address)
+	if err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	_ = conn.SetDeadline(time.Now().Add(nativeSSHTimeout))
+
+	// The auth callback runs after host verification. Try agent signers first,
+	// then load each key only as needed.
+	var agentConn net.Conn
+	defer func() {
+		if agentConn != nil {
+			_ = agentConn.Close()
+		}
+	}()
+	sock := sshAgentSocket()
+	keyPaths := []string{
+		filepath.Join(sshDir, "id_ed25519"),
+		filepath.Join(sshDir, "id_ecdsa"),
+		filepath.Join(sshDir, "id_rsa"),
+	}
+	explicit := server.IdentityFile != "" && !strings.EqualFold(server.IdentityFile, "none")
+	if explicit {
+		path := identityPath(server.IdentityFile, sshDir)
+		keyPaths = slices.DeleteFunc(keyPaths, func(defaultPath string) bool { return defaultPath == path })
+		keyPaths = append([]string{path}, keyPaths...)
+	}
+	var keyErr error
+	config.AuthCallback = func(auth *ssh.ClientAuthContext) (ssh.AuthMethod, error) {
+		if !slices.Contains(auth.AllowedMethods, "publickey") {
+			return nil, keyErr
+		}
+		if sock != "" {
+			agentDialer := net.Dialer{Timeout: 2 * time.Second}
+			agentConn, _ = agentDialer.DialContext(ctx, "unix", sock)
+			sock = ""
+			if agentConn != nil {
+				_ = agentConn.SetDeadline(time.Now().Add(2 * time.Second))
+				if signers, err := agent.NewClient(agentConn).Signers(); err == nil && len(signers) > 0 {
+					return ssh.PublicKeys(signers...), nil
+				}
+			}
+		}
+		for len(keyPaths) > 0 {
+			path := keyPaths[0]
+			keyPaths = keyPaths[1:]
+			isExplicit := explicit
+			explicit = false
+			data, err := os.ReadFile(path)
+			if err != nil {
+				if isExplicit || !errors.Is(err, os.ErrNotExist) {
+					keyErr = fmt.Errorf("read SSH identity %s: %w", path, err)
+				}
+				continue
+			}
+			digest := sha256.Sum256(data)
+			t.mu.Lock()
+			cached := t.signers[path]
+			t.mu.Unlock()
+			if cached.signer != nil && cached.digest == digest {
+				return ssh.PublicKeys(cached.signer), nil
+			}
+			signer, err := ssh.ParsePrivateKey(data)
+			var encrypted *ssh.PassphraseMissingError
+			if errors.As(err, &encrypted) && prompt && t.prompt != nil {
+				// User input may take longer than the network handshake.
+				_ = conn.SetDeadline(time.Time{})
+				passphrase, promptErr := t.prompt(ctx, owner, path)
+				_ = conn.SetDeadline(time.Now().Add(nativeSSHTimeout))
+				if promptErr != nil {
+					return nil, promptErr
+				}
+				signer, err = ssh.ParsePrivateKeyWithPassphrase(data, []byte(passphrase))
+				if err == nil {
+					t.mu.Lock()
+					if !t.closed {
+						if t.signers == nil {
+							t.signers = make(map[string]cachedSSHSigner)
+						}
+						t.signers[path] = cachedSSHSigner{digest: digest, signer: signer}
+					}
+					t.mu.Unlock()
+				}
+			}
+			if err != nil {
+				keyErr = fmt.Errorf("load SSH identity %s: %w", path, err)
+				continue
+			}
+			return ssh.PublicKeys(signer), nil
+		}
+		return nil, keyErr
+	}
+	sshConn, channels, requests, err := ssh.NewClientConn(conn, address, config)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("connect SSH to %s: %w", address, err)
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return ssh.NewClient(sshConn, channels, requests), nil
+}
+
+func (t *nativeTransport) session(ctx context.Context, server SSHServer, owner string, prompt bool) (*ssh.Session, error) {
+	client, err := t.client(ctx, server, owner, prompt)
+	if err != nil {
+		return nil, err
+	}
+	session, err := client.NewSession()
+	var rejected *ssh.OpenChannelError
+	if err == nil || errors.As(err, &rejected) {
+		return session, err
+	}
+	// Retry only opening the channel. A failed command may already have run.
+	t.forgetClient(server, client)
+	client, err = t.client(ctx, server, owner, prompt)
+	if err != nil {
+		return nil, err
+	}
+	return client.NewSession()
+}
+
+func (t *nativeTransport) run(ctx context.Context, server SSHServer, command string, prompt bool) ([]byte, error) {
+	out, err := t.command(ctx, server, command, nil, prompt)
+	if err != nil && strings.TrimSpace(string(out)) != "" {
+		return out, fmt.Errorf("%s: %w", strings.TrimSpace(string(out)), err)
+	}
+	return out, err
+}
+
+func (t *nativeTransport) stream(ctx context.Context, server SSHServer, script string, input io.Reader) ([]byte, error) {
+	return t.command(ctx, server, remoteCommand("sh", "-c", script), input, true)
+}
+
+func (t *nativeTransport) command(ctx context.Context, server SSHServer, command string, input io.Reader, prompt bool) ([]byte, error) {
+	session, err := t.session(ctx, server, server.Name, prompt)
+	if err != nil {
+		return nil, err
+	}
+	defer session.Close()
+	stop := context.AfterFunc(ctx, func() { _ = session.Close() })
+	defer stop()
+	session.Stdin = input
+	return session.CombinedOutput(command)
+}
+
+type sshTerminal struct {
+	*io.PipeReader
+	stdin   io.WriteCloser
+	session *ssh.Session
+	done    chan struct{}
+	waitErr error
+}
+
+func (t *nativeTransport) open(ctx context.Context, server SSHServer, command, owner string) (terminalStream, error) {
+	session, err := t.session(ctx, server, owner, true)
+	if err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = session.Close() })
+	defer stop()
+	_ = session.Setenv("COLORTERM", "truecolor")
+	_ = session.Setenv("TERM_PROGRAM", "tmiix")
+	if err := session.RequestPty(terminalType, 24, 80, nil); err != nil {
+		_ = session.Close()
+		return nil, err
+	}
+	stdin, err := session.StdinPipe()
+	if err != nil {
+		_ = session.Close()
+		return nil, err
+	}
+	reader, writer := io.Pipe()
+	session.Stdout, session.Stderr = writer, writer
+	if command == "" {
+		err = session.Shell()
+	} else {
+		err = session.Start(command)
+	}
+	if err != nil {
+		_ = session.Close()
+		_ = reader.Close()
+		_ = writer.Close()
+		return nil, err
+	}
+	terminal := &sshTerminal{PipeReader: reader, stdin: stdin, session: session, done: make(chan struct{})}
+	go func() {
+		terminal.waitErr = session.Wait()
+		close(terminal.done)
+		_ = writer.Close()
+	}()
+	return terminal, nil
+}
+
+func (t *sshTerminal) Write(data []byte) (int, error) {
+	return t.stdin.Write(data)
+}
+
+func (t *sshTerminal) Resize(cols, rows uint16) error {
+	return t.session.WindowChange(int(rows), int(cols))
+}
+
+func (t *sshTerminal) Close() error {
+	_ = t.PipeReader.Close()
+	return t.session.Close()
+}
+
+func (t *sshTerminal) Wait() error {
+	<-t.done
+	return t.waitErr
+}

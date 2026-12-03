@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { FileCode2, Terminal } from 'lucide-react'
+import { isAndroid } from '../../lib/platform'
 import { useContextMenu } from '../../lib/useContextMenu'
 import { getKnownServers, servers$ } from '../../state/servers'
 import { addServerFromCommand, revealServer } from '../../state/sidebar'
@@ -53,9 +54,9 @@ export function Sidebar() {
       >
         {view === 'sessions' ? (
           <>
-            <SidebarLocalHeader />
+            {!isAndroid() && <SidebarLocalHeader />}
             <div className="flex-1 overflow-auto" onContextMenu={menu.onContextMenu}>
-              <SidebarLocalSessions />
+              {!isAndroid() && <SidebarLocalSessions />}
 
               <div data-section="servers">
                 {servers.map((srv) => (

@@ -4,24 +4,22 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"errors"
 	"io"
 	"log"
-	"os"
-	"os/exec"
-	goruntime "runtime"
 	"strings"
 	"sync"
-	"syscall"
 
-	"github.com/creack/pty"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type ptySession struct {
-	ptmx            *os.File
+	stream          terminalStream
+	cancel          context.CancelFunc
+	resizeMu        sync.Mutex
+	pendingCols     uint16 // guarded by App.mu, used only while opening
+	pendingRows     uint16
 	ttyName         string // slave pty path (e.g. /dev/pts/4); see DetectTabSession.
-	cmd             *exec.Cmd
+	pid             int
 	gen             uint64
 	watchPassphrase bool
 	serverName      string
@@ -43,11 +41,14 @@ func emitEvent(name string, data any) {
 }
 
 type App struct {
-	ctx         context.Context
-	mu          sync.Mutex
-	tabs        map[string]*ptySession
-	gen         uint64
-	passphrases *passphraseRegistry
+	ctx            context.Context
+	mu             sync.Mutex
+	tabs           map[string]*ptySession
+	gen            uint64
+	passphrases    *passphraseRegistry
+	nativeSSH      nativeTransport
+	sshBackendOnce sync.Once
+	sshBackend     remoteTransport
 	// lastUploadDir is where the upload file picker last selected from, so
 	// repeated uploads reopen in the same place. In-memory only.
 	lastUploadDir string
@@ -62,103 +63,10 @@ func NewApp() *App {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	loadLoginShellPath()
-	installDesktopEntry()
-	ensureSSHAgent()
+	a.startPlatform()
 }
 
-// IsTmuxAvailable reports whether `tmux` is on PATH. Used by the frontend to
-// surface a one-time toast when missing — tmiix still works as a plain
-// terminal without tmux, so we don't block startup.
-func (a *App) IsTmuxAvailable() bool {
-	_, err := exec.LookPath("tmux")
-	return err == nil
-}
-
-// termEnv returns a copy of the current environment with TERM forced to a
-// value the embedded xterm.js frontend understands. When launched from a GUI,
-// TERM is typically unset, which breaks tmux ("terminal does not support
-// clear") and other curses programs.
-func termEnv() []string {
-	env := os.Environ()
-	const want = "xterm-256color"
-	found := false
-	for i, kv := range env {
-		if strings.HasPrefix(kv, "TERM=") {
-			env[i] = "TERM=" + want
-			found = true
-			break
-		}
-	}
-	if !found {
-		env = append(env, "TERM="+want)
-	}
-
-	// Advertise truecolor support and program identity for modern terminal apps.
-	env = append(env, "COLORTERM=truecolor")
-	env = append(env, "TERM_PROGRAM=tmiix")
-	return removeEnv(env, "TMUX", "TMUX_PANE")
-}
-
-func removeEnv(env []string, names ...string) []string {
-	if len(names) == 0 {
-		return env
-	}
-	blocked := map[string]bool{}
-	for _, name := range names {
-		blocked[name] = true
-	}
-	out := env[:0]
-	for _, kv := range env {
-		name, _, ok := strings.Cut(kv, "=")
-		if ok && blocked[name] {
-			continue
-		}
-		out = append(out, kv)
-	}
-	return out
-}
-
-// loadLoginShellPath ensures PATH includes common macOS tool locations.
-// When launched from a GUI (not a terminal), the process inherits a minimal
-// PATH that typically excludes /usr/local/bin and /opt/homebrew/bin, so tools
-// like tmux cannot be found.
-func loadLoginShellPath() {
-	extendPath(commonToolDirs())
-}
-
-func commonToolDirs() []string {
-	if goruntime.GOOS != "darwin" {
-		return nil
-	}
-	return []string{
-		"/opt/homebrew/bin",
-		"/usr/local/bin",
-	}
-}
-
-func extendPath(dirs []string) {
-	if len(dirs) == 0 {
-		return
-	}
-	path := os.Getenv("PATH")
-	seen := map[string]bool{}
-	for _, dir := range strings.Split(path, string(os.PathListSeparator)) {
-		seen[dir] = true
-	}
-	for _, dir := range dirs {
-		if dir == "" || seen[dir] {
-			continue
-		}
-		if path == "" {
-			path = dir
-		} else {
-			path += string(os.PathListSeparator) + dir
-		}
-		seen[dir] = true
-	}
-	_ = os.Setenv("PATH", path)
-}
+const terminalType = "xterm-256color"
 
 func (a *App) shutdown(ctx context.Context) {
 	a.mu.Lock()
@@ -170,35 +78,8 @@ func (a *App) shutdown(ctx context.Context) {
 	for _, id := range ids {
 		a.CloseTab(id)
 	}
+	a.nativeSSH.close()
 	shutdownSSHAgent()
-}
-
-func (a *App) ListSessions() ([]string, error) {
-	out, err := exec.Command("tmux", "list-sessions", "-F", "#{session_name}").Output()
-	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			return []string{}, nil
-		}
-		return nil, err
-	}
-
-	trimmed := strings.TrimSpace(string(out))
-	if trimmed == "" {
-		return []string{}, nil
-	}
-
-	return strings.Split(trimmed, "\n"), nil
-}
-
-func (a *App) OpenShell(tabId string) error {
-	shell := os.Getenv("SHELL")
-	if shell == "" {
-		shell = "/bin/bash"
-	}
-	cmd := exec.Command(shell, "-l")
-	cmd.Env = termEnv()
-	return a.startTab(tabId, cmd, false, "", false)
 }
 
 // tmuxClientFeatures is passed via `tmux -T` on attach so tmux advertises
@@ -207,12 +88,6 @@ func (a *App) OpenShell(tabId string) error {
 // these, and forcing them prevents apps like Claude Code from falling back
 // to ASCII/16-color rendering when re-attaching with a minimal env.
 const tmuxClientFeatures = "256,RGB,clipboard,ccolour,cstyle,extkeys,focus,mouse,overline,strikethrough,sync,title,usstyle"
-
-func (a *App) AttachSession(tabId, sessionName string) error {
-	cmd := exec.Command("tmux", "-u", "-T", tmuxClientFeatures, "attach-session", "-t", sessionName)
-	cmd.Env = termEnv()
-	return a.startTab(tabId, cmd, false, "", false)
-}
 
 // DetectTabSession reports the tmux session name attached inside the given
 // tab's pty, if any. A tab starts as a plain shell with no known session, but
@@ -239,20 +114,7 @@ func (a *App) DetectTabSession(tabId string) (string, error) {
 	if serverName != "" {
 		return a.detectRemoteTabSession(serverName, remoteTTY)
 	}
-	if tty == "" {
-		return "", nil
-	}
-
-	out, err := exec.Command("tmux", "list-clients", "-F", clientTTYFormat).Output()
-	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			return "", nil
-		}
-		return "", err
-	}
-
-	return sessionForClientTTY(string(out), tty), nil
+	return detectLocalTabSession(tty)
 }
 
 // clientTTYFormat pairs each attached client's tty with its session. The
@@ -275,68 +137,13 @@ func sessionForClientTTY(listClientsOutput, tty string) string {
 	return ""
 }
 
-func (a *App) KillSession(sessionName string) error {
-	sessionName = strings.TrimSpace(sessionName)
-	if sessionName == "" {
-		return errors.New("session name is required")
-	}
-	cmd := exec.Command("tmux", "kill-session", "-t", sessionName)
-	cmd.Env = termEnv()
-	return cmd.Run()
-}
-
-// expectTTYMarker is set for tabs whose command reports the remote tty via
-// remoteTTYReport, so readTab knows to scan for (and strip) that marker.
-func (a *App) startTab(tabId string, cmd *exec.Cmd, watchPassphrase bool, serverName string, expectTTYMarker bool) error {
+func (a *App) openTab(tabId, serverName string, watchPassphrase, expectTTYMarker bool, open func(context.Context) (terminalStream, string, int, error)) error {
+	ctx, cancel := context.WithCancel(a.sshContext())
 	a.mu.Lock()
 	old := a.tabs[tabId]
-	if old != nil {
-		delete(a.tabs, tabId)
-	}
-	a.mu.Unlock()
-	if old != nil {
-		a.passphrases.cancelFor(tabId)
-		if old.ptmx != nil {
-			_ = old.ptmx.Close()
-		}
-		if old.cmd != nil && old.cmd.Process != nil {
-			_ = old.cmd.Process.Kill()
-			_, _ = old.cmd.Process.Wait()
-		}
-	}
-
-	a.mu.Lock()
-	// pty.Start (the usual one-liner) opens the pty pair, wires the slave to
-	// cmd, starts it, and then closes its own reference to the slave file —
-	// discarding its path in the process. We need that path (DetectTabSession
-	// matches it against tmux's #{client_tty}), so open and start it
-	// ourselves instead, the same way pty.Start does internally.
-	ptmx, tty, err := pty.Open()
-	if err != nil {
-		a.mu.Unlock()
-		log.Printf("pty open failed tab=%s cmd=%s err=%v", tabId, cmd.Path, err)
-		return err
-	}
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
-	}
-	cmd.SysProcAttr.Setsid = true
-	cmd.SysProcAttr.Setctty = true
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
-	ttyName := tty.Name()
-	err = cmd.Start()
-	_ = tty.Close()
-	if err != nil {
-		_ = ptmx.Close()
-		a.mu.Unlock()
-		log.Printf("pty start failed tab=%s cmd=%s err=%v", tabId, cmd.Path, err)
-		return err
-	}
 	a.gen++
 	s := &ptySession{
-		ptmx:            ptmx,
-		ttyName:         ttyName,
-		cmd:             cmd,
+		cancel:          cancel,
 		gen:             a.gen,
 		watchPassphrase: watchPassphrase,
 		serverName:      serverName,
@@ -344,6 +151,36 @@ func (a *App) startTab(tabId string, cmd *exec.Cmd, watchPassphrase bool, server
 	}
 	a.tabs[tabId] = s
 	a.mu.Unlock()
+	if old != nil {
+		a.stopTab(tabId, old)
+	}
+
+	stream, tty, pid, err := open(ctx)
+	a.mu.Lock()
+	if a.tabs[tabId] != s {
+		a.mu.Unlock()
+		if err == nil {
+			_ = stream.Close()
+		}
+		return context.Canceled
+	}
+	if err != nil {
+		delete(a.tabs, tabId)
+		a.mu.Unlock()
+		cancel()
+		log.Printf("terminal start failed tab=%s err=%v", tabId, err)
+		return err
+	}
+	// Publish the stream before applying the initial size, while serializing
+	// it with any newer resize. The resize itself can block on the transport.
+	s.resizeMu.Lock()
+	cols, rows := s.pendingCols, s.pendingRows
+	s.stream, s.ttyName, s.pid = stream, tty, pid
+	a.mu.Unlock()
+	if cols != 0 && rows != 0 {
+		_ = resizeTerminal(tabId, stream, cols, rows)
+	}
+	s.resizeMu.Unlock()
 
 	go a.readTab(tabId, s)
 	return nil
@@ -351,12 +188,15 @@ func (a *App) startTab(tabId string, cmd *exec.Cmd, watchPassphrase bool, server
 
 func (a *App) WriteTab(tabId, data string) error {
 	a.mu.Lock()
-	s, ok := a.tabs[tabId]
+	var stream terminalStream
+	if s := a.tabs[tabId]; s != nil {
+		stream = s.stream
+	}
 	a.mu.Unlock()
-	if !ok {
+	if stream == nil {
 		return nil
 	}
-	_, err := s.ptmx.Write([]byte(data))
+	_, err := stream.Write([]byte(data))
 	if err != nil {
 		log.Printf("terminal write failed tab=%s err=%v", tabId, err)
 	}
@@ -365,12 +205,25 @@ func (a *App) WriteTab(tabId, data string) error {
 
 func (a *App) ResizeTab(tabId string, cols, rows uint16) error {
 	a.mu.Lock()
-	s, ok := a.tabs[tabId]
-	a.mu.Unlock()
-	if !ok {
+	s := a.tabs[tabId]
+	if s == nil {
+		a.mu.Unlock()
 		return nil
 	}
-	if err := pty.Setsize(s.ptmx, &pty.Winsize{Cols: cols, Rows: rows}); err != nil {
+	stream := s.stream
+	if stream == nil {
+		s.pendingCols, s.pendingRows = cols, rows
+		a.mu.Unlock()
+		return nil
+	}
+	a.mu.Unlock()
+	s.resizeMu.Lock()
+	defer s.resizeMu.Unlock()
+	return resizeTerminal(tabId, stream, cols, rows)
+}
+
+func resizeTerminal(tabId string, stream terminalStream, cols, rows uint16) error {
+	if err := stream.Resize(cols, rows); err != nil {
 		log.Printf("terminal resize failed tab=%s cols=%d rows=%d err=%v", tabId, cols, rows, err)
 		return err
 	}
@@ -387,20 +240,28 @@ func (a *App) CloseTab(tabId string) {
 	if !ok {
 		return
 	}
-	a.passphrases.cancelFor(tabId)
-	if s.ptmx != nil {
-		_ = s.ptmx.Close()
+	a.stopTab(tabId, s)
+}
+
+func (a *App) stopTab(tabId string, s *ptySession) {
+	if s.cancel != nil {
+		s.cancel()
 	}
-	if s.cmd != nil && s.cmd.Process != nil {
-		_ = s.cmd.Process.Kill()
-		_, _ = s.cmd.Process.Wait()
+	if s.watchPassphrase {
+		a.passphrases.cancelFor(tabId)
+	}
+	a.mu.Lock()
+	stream := s.stream
+	a.mu.Unlock()
+	if stream != nil {
+		_ = stream.Close()
 	}
 }
 
 func (a *App) readTab(tabId string, s *ptySession) {
 	buf := make([]byte, 4096)
 	for {
-		n, err := s.ptmx.Read(buf)
+		n, err := s.stream.Read(buf)
 		if n > 0 {
 			data := buf[:n]
 			if s.watchPassphrase {
@@ -445,8 +306,9 @@ func (a *App) readTab(tabId string, s *ptySession) {
 	// this to decide whether to auto-reconnect remote tabs. We only reap here
 	// when we still own the session; a concurrent CloseTab (a user-initiated
 	// close) reaps it itself and is always treated as clean.
-	werr := s.cmd.Wait()
-	_ = s.ptmx.Close()
+	s.cancel()
+	werr := s.stream.Wait()
+	_ = s.stream.Close()
 	if werr != nil && s.serverName != "" {
 		log.Printf("remote terminal exited tab=%s err=%v", tabId, werr)
 	}
@@ -581,6 +443,6 @@ func (a *App) filterPassphrase(tabId string, s *ptySession, data []byte) []byte 
 			// cancelled
 			return out
 		}
-		_, _ = s.ptmx.Write([]byte(val + "\n"))
+		_, _ = s.stream.Write([]byte(val + "\n"))
 	}
 }

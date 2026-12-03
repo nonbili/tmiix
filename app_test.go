@@ -1,3 +1,5 @@
+//go:build !android
+
 package main
 
 import (
@@ -8,8 +10,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/creack/pty"
 )
 
 func TestExtendPathAppendsMissingDirsOnly(t *testing.T) {
@@ -57,7 +57,7 @@ func TestStartTabReplacesExistingSessionForSameTabID(t *testing.T) {
 	if current.gen == firstGen {
 		t.Fatalf("expected replacement generation to change, got %d", current.gen)
 	}
-	if current.cmd != cmd2 {
+	if current.pid != cmd2.Process.Pid {
 		t.Fatal("expected registered session to be the replacement command")
 	}
 }
@@ -109,31 +109,18 @@ func TestDetectTabSessionMatchesAttachedClient(t *testing.T) {
 	app := NewApp()
 	sessionName := fmt.Sprintf("tmiix-test-%d", time.Now().UnixNano())
 	cmd := exec.Command("tmux", "new-session", "-s", sessionName)
-
-	// Mirrors startTab's manual pty.Open+Setctty dance (see app.go) rather
-	// than pty.Start, which never exposes the slave tty path this test needs.
-	ptmx, tty, err := pty.Open()
+	cmd.Env = termEnv()
+	stream, ttyName, err := openProcessTerminal(cmd)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
-	ttyName := tty.Name()
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	_ = tty.Close()
 
 	app.mu.Lock()
-	app.tabs["tab-tmux"] = &ptySession{ptmx: ptmx, ttyName: ttyName, cmd: cmd}
+	app.tabs["tab-tmux"] = &ptySession{stream: stream, ttyName: ttyName, pid: cmd.Process.Pid}
 	app.mu.Unlock()
 	t.Cleanup(func() {
 		_ = exec.Command("tmux", "kill-session", "-t", sessionName).Run()
-		_ = ptmx.Close()
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-			_, _ = cmd.Process.Wait()
-		}
+		_ = stream.Close()
 	})
 
 	deadline := time.Now().Add(2 * time.Second)
@@ -159,9 +146,8 @@ func longRunningShell() *exec.Cmd {
 }
 
 // waitForProcessExit polls for the process's death via a signal-0 liveness
-// check rather than cmd.ProcessState: startTab reaps the old process with
-// cmd.Process.Wait() (the os.Process method), which never populates
-// cmd.ProcessState — only exec.Cmd's own Wait() does that.
+// check rather than cmd.ProcessState, which is only populated when the test
+// itself calls exec.Cmd's Wait().
 func waitForProcessExit(cmd *exec.Cmd, timeout time.Duration) bool {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {

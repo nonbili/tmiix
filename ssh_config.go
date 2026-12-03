@@ -135,7 +135,7 @@ func firstConcreteHost(value string) string {
 
 func expandHome(p string) string {
 	if strings.HasPrefix(p, "~/") {
-		if home, err := os.UserHomeDir(); err == nil {
+		if home, err := appHomeDir(); err == nil {
 			return filepath.Join(home, p[2:])
 		}
 	}
@@ -152,8 +152,8 @@ func expandIncludePaths(value, parent string) []string {
 		tok = expandHome(tok)
 		if !filepath.IsAbs(tok) {
 			// OpenSSH resolves relative Include paths against ~/.ssh for user configs.
-			if home, err := os.UserHomeDir(); err == nil {
-				tok = filepath.Join(home, ".ssh", tok)
+			if dir, err := sshDirectory(); err == nil {
+				tok = filepath.Join(dir, tok)
 			} else if parent != "" {
 				tok = filepath.Join(filepath.Dir(parent), tok)
 			}
@@ -171,11 +171,11 @@ func expandIncludePaths(value, parent string) []string {
 // ListSSHConfigHosts returns host entries parsed from ~/.ssh/config, excluding
 // anything whose Name already appears in the user-managed server list.
 func (a *App) ListSSHConfigHosts() ([]SSHServer, error) {
-	home, err := os.UserHomeDir()
+	dir, err := sshDirectory()
 	if err != nil {
 		return []SSHServer{}, nil
 	}
-	entries, err := parseSSHConfig(filepath.Join(home, ".ssh", "config"), nil)
+	entries, err := parseSSHConfig(filepath.Join(dir, "config"), nil)
 	if err != nil || len(entries) == 0 {
 		return []SSHServer{}, err
 	}

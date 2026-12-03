@@ -31,11 +31,11 @@ type uiThemeFile struct {
 }
 
 func userUIThemesDir() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := appConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "tmiix", "ui_themes"), nil
+	return filepath.Join(dir, "ui_themes"), nil
 }
 
 // loadUIThemes returns embedded defaults overlaid by ~/.config/tmiix/ui_themes.

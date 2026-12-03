@@ -69,3 +69,38 @@ The resulting binary will be in `build/bin/`.
 On macOS, the build produces `build/bin/tmiix.app`.
 
 Run tests with `go test -tags gtk3 ./...` and `cd frontend && bun test`.
+
+## Android debug build
+
+Tmiix on Android connects to remote SSH servers. Install the Android SDK
+platform-tools, API 36, build-tools 36.0.0, NDK r29, and a JDK (21 works).
+Set `ANDROID_HOME` and `JAVA_HOME`, then run:
+
+```sh
+DEVICE_ID=<adb-serial> wails3 task android:run:device
+```
+
+The task builds the arm64 debug APK at `build/bin/tmiix.apk` and installs it
+as `jp.nonbili.tmiix`. Use `wails3 task android:run` for an emulator.
+
+On Android, `servers.json` and `settings.toml` live in the app's private
+`files/` directory. Put private keys and verified host keys in `files/ssh/`.
+The default identity names are `id_ed25519`, `id_ecdsa`, and `id_rsa`.
+For a different name, set the server's Identity File to the filename relative
+to `files/ssh/`. Specify the SSH username when adding the server.
+
+For debug builds, provision files over an authorized adb connection. These
+commands stream them directly into the app's private directory:
+
+```sh
+adb shell 'run-as jp.nonbili.tmiix sh -c "umask 077; mkdir -p files/ssh"'
+adb shell -T 'run-as jp.nonbili.tmiix sh -c "umask 077; cat > files/ssh/id_ed25519"' < /path/to/private-key
+adb shell -T 'run-as jp.nonbili.tmiix sh -c "umask 077; cat > files/ssh/known_hosts"' < /path/to/verified-known_hosts
+```
+
+Then add the host in the app, or seed `files/servers.json` using the same
+`run-as` pattern. A non-default port needs a `[hostname]:port` entry in
+`known_hosts`. The app prompts for encrypted keys and remembers their
+decrypted signers in memory for the lifetime of the process. In-app key
+import and a first-use host trust prompt are still TODOs. Unknown hosts
+are rejected.

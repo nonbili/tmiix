@@ -12,11 +12,10 @@ const maxLogSize = 1024 * 1024
 var appLogPath string
 
 func initAppLogger() (string, error) {
-	dir, err := os.UserCacheDir()
+	logDir, err := appLogDir()
 	if err != nil {
 		return "", err
 	}
-	logDir := filepath.Join(dir, "tmiix")
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
 		return "", err
 	}

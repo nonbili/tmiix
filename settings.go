@@ -6,9 +6,7 @@ import (
 	"log"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 
 	"github.com/BurntSushi/toml"
 )
@@ -20,6 +18,7 @@ var defaultSettingsTOML []byte
 // Only fields users set are written back; unset keys fall back to defaults
 // embedded in the binary.
 type Settings struct {
+	SSHBackend   string            `toml:"ssh_backend" json:"-"`
 	Theme        string            `toml:"theme" json:"theme"`
 	UITheme      string            `toml:"ui_theme" json:"uiTheme"`
 	SnippetsPath string            `toml:"snippets_path" json:"snippetsPath"`
@@ -36,11 +35,11 @@ type FontSettings struct {
 }
 
 func settingsConfigPath() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := appConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "tmiix", "settings.toml"), nil
+	return filepath.Join(dir, "settings.toml"), nil
 }
 
 func defaultSettings() Settings {
@@ -86,6 +85,9 @@ func effectiveSettings() (Settings, error) {
 		// defaults so the app stays usable.
 		log.Printf("settings: ignoring user settings file: %v", err)
 		return merged, nil
+	}
+	if user.SSHBackend != "" {
+		merged.SSHBackend = user.SSHBackend
 	}
 	if user.Theme != "" {
 		merged.Theme = user.Theme
@@ -153,15 +155,4 @@ func (a *App) OpenSettingsFile() error {
 		return err
 	}
 	return openWithDefaultApp(path)
-}
-
-func openWithDefaultApp(path string) error {
-	switch runtime.GOOS {
-	case "darwin":
-		return exec.Command("open", path).Start()
-	case "windows":
-		return exec.Command("cmd", "/c", "start", "", path).Start()
-	default:
-		return exec.Command("xdg-open", path).Start()
-	}
 }

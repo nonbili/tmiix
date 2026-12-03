@@ -1,4 +1,5 @@
 version: '3'
+APP_ID: jp.nonbili.tmiix
 
 info:
   companyName: Nonbili Inc.

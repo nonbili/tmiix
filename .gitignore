@@ -16,3 +16,11 @@ package.json.md5
 /*.snap
 
 .DS_Store
+
+/build/android/.gradle/
+/build/android/.kotlin/
+/build/android/build/
+/build/android/app/build/
+/build/android/app/src/main/jniLibs/
+/build/android/.generated/
+/build/android/local.properties

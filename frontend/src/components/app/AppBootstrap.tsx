@@ -1,5 +1,6 @@
 import { useValue } from '@legendapp/state/react'
 import { useEffect } from 'react'
+import { isAndroid } from '../../lib/platform'
 import { GetSettings, IsTmuxAvailable } from '../../../bindings/tmiix/app'
 import { hasStoredThemeId, hasStoredUIThemeId, readStoredTabsState, storedTabKey } from '../../lib/storage'
 import { refreshServers, servers$ } from '../../state/servers'
@@ -38,7 +39,7 @@ export function AppBootstrap() {
         if (server.autoConnect) void loadServerSessions(server.name, { prompt: false, silent: true })
       }
     })()
-    if (!tmuxCheckedOnce) {
+    if (!isAndroid() && !tmuxCheckedOnce) {
       tmuxCheckedOnce = true
       void IsTmuxAvailable()
         .then((ok) => {
@@ -133,7 +134,7 @@ export function AppBootstrap() {
     }
 
     const start = () => {
-      if (localInterval === null) {
+      if (!isAndroid() && localInterval === null) {
         void refreshSessions()
         localInterval = window.setInterval(() => void refreshSessions(), 5000)
       }

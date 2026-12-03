@@ -1,3 +1,5 @@
+//go:build !android
+
 package main
 
 import (
@@ -7,7 +9,6 @@ import (
 	"log"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -18,9 +19,9 @@ import (
 // sshAgent tracks an ssh-agent process spawned by tmiix when the host session
 // did not already provide one. When set, agentPID is killed on shutdown.
 type sshAgent struct {
-	mu          sync.Mutex
-	agentPID    int
-	loadedKeys  map[string]bool // keyPath -> already pushed to agent
+	mu            sync.Mutex
+	agentPID      int
+	loadedKeys    map[string]bool // keyPath -> already pushed to agent
 	warnedNoAgent bool
 }
 
@@ -72,8 +73,9 @@ func shutdownSSHAgent() {
 }
 
 // parseAgentOutput parses lines like:
-//   SSH_AUTH_SOCK=/tmp/ssh-XXX/agent.123; export SSH_AUTH_SOCK;
-//   SSH_AGENT_PID=4567; export SSH_AGENT_PID;
+//
+//	SSH_AUTH_SOCK=/tmp/ssh-XXX/agent.123; export SSH_AUTH_SOCK;
+//	SSH_AGENT_PID=4567; export SSH_AGENT_PID;
 func parseAgentOutput(s string) (sock string, pid int) {
 	for _, line := range strings.Split(s, "\n") {
 		line = strings.TrimSpace(line)
@@ -101,45 +103,6 @@ func parseAgentOutput(s string) (sock string, pid int) {
 		}
 	}
 	return
-}
-
-// parsePassphraseKeyPath extracts /path from "Enter passphrase for key '/path'".
-func parsePassphraseKeyPath(prompt string) string {
-	const pfx = "Enter passphrase for key '"
-	i := strings.Index(prompt, pfx)
-	if i < 0 {
-		return ""
-	}
-	rest := prompt[i+len(pfx):]
-	j := strings.LastIndex(rest, "'")
-	if j < 0 {
-		return ""
-	}
-	return rest[:j]
-}
-
-// isLocalPassphrasePrompt reports whether a captured passphrase prompt concerns
-// a key file that exists on the machine running tmiix. We only intercept prompts
-// for local keys: those are the ones our local ssh client raises while
-// connecting (and the only ones addKeyToAgent can cache via local ssh-add). A
-// prompt naming a path that does not exist locally — e.g. a "/Users/..." path
-// seen on a Linux host — was produced by a program running inside the remote
-// session and must be left in the terminal for the user to answer there.
-func isLocalPassphrasePrompt(prompt string) bool {
-	keyPath := parsePassphraseKeyPath(prompt)
-	if keyPath == "" {
-		return false
-	}
-	if strings.HasPrefix(keyPath, "~/") {
-		if home, err := os.UserHomeDir(); err == nil {
-			keyPath = filepath.Join(home, keyPath[2:])
-		}
-	}
-	if !filepath.IsAbs(keyPath) {
-		return false
-	}
-	_, err := os.Stat(keyPath)
-	return err == nil
 }
 
 // addKeyToAgent runs `ssh-add <keyPath>` under a pty and feeds it the
@@ -229,3 +192,5 @@ func (a *App) addKeyToAgent(keyPath, passphrase string) {
 	agentState.mu.Unlock()
 	log.Printf("ssh-add: cached key %s in agent", keyPath)
 }
+
+func sshAgentSocket() string { return os.Getenv("SSH_AUTH_SOCK") }
