@@ -27,7 +27,10 @@ func (a *App) remoteTransport() remoteTransport {
 		if a.sshBackend == nil || settings.SSHBackend == "native" {
 			a.sshBackend = &a.nativeSSH
 			a.nativeSSH.prompt = a.passphrases.requestNative
+			a.nativeSSH.trust = a.passphrases.requestHostTrust
 		}
 	})
 	return a.sshBackend
 }
+
+func (a *App) IsNativeSSH() bool { return a.remoteTransport() == &a.nativeSSH }

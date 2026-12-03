@@ -83,24 +83,18 @@ DEVICE_ID=<adb-serial> wails3 task android:run:device
 The task builds the arm64 debug APK at `build/bin/tmiix.apk` and installs it
 as `jp.nonbili.tmiix`. Use `wails3 task android:run` for an emulator.
 
-On Android, `servers.json` and `settings.toml` live in the app's private
-`files/` directory. Put private keys and verified host keys in `files/ssh/`.
-The default identity names are `id_ed25519`, `id_ecdsa`, and `id_rsa`.
-For a different name, set the server's Identity File to the filename relative
-to `files/ssh/`. Specify the SSH username when adding the server.
+Open **SSH keys** in the app menu to create or import a private key.
+Copy or share its public key, then add that public key to the server's
+authorized keys. Use **Add SSH server** to enter the host, port, SSH username,
+and key. **Default** uses the usual identity filenames. Desktop builds show
+these controls when `ssh_backend = "native"`.
 
-For debug builds, provision files over an authorized adb connection. These
-commands stream them directly into the app's private directory:
+On first connection, compare the displayed host-key fingerprint with a
+trusted copy before selecting **Trust**. Tmiix remembers trusted hosts and
+rejects changed keys. After verifying a legitimate rekey with the server
+owner, remove the saved key in **Known hosts** and reconnect to review the
+new fingerprint. Encrypted identities use the app's passphrase dialog.
 
-```sh
-adb shell 'run-as jp.nonbili.tmiix sh -c "umask 077; mkdir -p files/ssh"'
-adb shell -T 'run-as jp.nonbili.tmiix sh -c "umask 077; cat > files/ssh/id_ed25519"' < /path/to/private-key
-adb shell -T 'run-as jp.nonbili.tmiix sh -c "umask 077; cat > files/ssh/known_hosts"' < /path/to/verified-known_hosts
-```
-
-Then add the host in the app, or seed `files/servers.json` using the same
-`run-as` pattern. A non-default port needs a `[hostname]:port` entry in
-`known_hosts`. The app prompts for encrypted keys and remembers their
-decrypted signers in memory for the lifetime of the process. In-app key
-import and a first-use host trust prompt are still TODOs. Unknown hosts
-are rejected.
+Android keeps `servers.json` and `settings.toml` under the app's private
+`files/` directory, with private keys and `known_hosts` under `files/ssh/`.
+Debug builds can also be provisioned with `adb shell run-as jp.nonbili.tmiix`.

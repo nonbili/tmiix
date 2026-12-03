@@ -1,5 +1,7 @@
+import { useValue } from '@legendapp/state/react'
+import { sshKeys$ } from '../../state/sshKeys'
 import { useEffect, useRef, useState } from 'react'
-import { FileSliders, Info, Keyboard, Menu, Palette, Plus, Power, RefreshCw } from 'lucide-react'
+import { FileSliders, Info, Keyboard, KeyRound, Menu, Palette, Plus, Power, RefreshCw, Shield } from 'lucide-react'
 import { Quit } from '../../lib/runtime'
 import { OpenSettingsFile } from '../../../bindings/tmiix/app'
 import { openAbout, openCommandPalette, openRemotePalette, openShortcuts } from '../../state/ui'
@@ -27,6 +29,7 @@ function MenuItem({ icon, label, onClick }: MenuItemProps) {
 }
 
 export function TopBarMenu() {
+  const nativeSSH = useValue(sshKeys$.enabled)
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement | null>(null)
 
@@ -90,6 +93,22 @@ export function TopBarMenu() {
               openRemotePalette(false)
             }}
           />
+          {nativeSSH && (
+            <>
+              <MenuItem icon={<Plus size={13} />} label="Add SSH server" onClick={() => {
+                close()
+                sshKeys$.serverEditor.set({})
+              }} />
+              <MenuItem icon={<KeyRound size={13} />} label="SSH keys" onClick={() => {
+                close()
+                sshKeys$.managerOpen.set(true)
+              }} />
+              <MenuItem icon={<Shield size={13} />} label="Known hosts" onClick={() => {
+                close()
+                sshKeys$.knownHostsOpen.set(true)
+              }} />
+            </>
+          )}
           <div className="mx-1 my-1 border-t border-border/60" />
           <MenuItem
             icon={<Keyboard size={13} strokeWidth={1.7} />}

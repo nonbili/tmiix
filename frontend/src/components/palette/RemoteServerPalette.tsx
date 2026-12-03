@@ -1,3 +1,4 @@
+import { sshKeys$ } from '../../state/sshKeys'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as main from '../../../bindings/tmiix/models'
 import { PaletteDialog } from './PaletteDialog'
@@ -83,12 +84,21 @@ export function RemoteServerPalette({
     }
   }
 
+  const enterConnectMode = () => {
+    if (sshKeys$.enabled.peek()) {
+      onClose()
+      sshKeys$.serverEditor.set({})
+      return
+    }
+    setConnectMode(true)
+    setSelectedIndex(0)
+  }
+
   const activateItem = async () => {
     const item = items[selectedIndex]
     if (!item) return
     if (item.kind === 'connect') {
-      setConnectMode(true)
-      setSelectedIndex(0)
+      enterConnectMode()
       return
     }
     await runAction(() => Promise.resolve(onSelectServer(item.server)))
@@ -181,8 +191,7 @@ export function RemoteServerPalette({
             onSelectIndex={setSelectedIndex}
             onActivate={(item) => {
               if (item.kind === 'connect') {
-                setConnectMode(true)
-                setSelectedIndex(0)
+                enterConnectMode()
                 return
               }
               return runAction(() => Promise.resolve(onSelectServer(item.server)))

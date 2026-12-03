@@ -6,7 +6,8 @@ import { TAB_COLORS } from '../lib/session'
 import { refreshServers, servers$ } from './servers'
 import { clearRemoteSessions, refreshRemoteSessions } from './sessions'
 import { showToast } from './toasts'
-import { requestConfirm } from './ui'
+import { requestConfirm, ui$ } from './ui'
+import { sshHostMismatchMessage } from '../lib/sshErrors'
 
 export type LoadState = 'idle' | 'loading' | 'loaded' | 'error'
 
@@ -56,8 +57,10 @@ export async function loadServerSessions(name: string, options: { prompt?: boole
       return
     }
     const message = (e as Error)?.message ?? String(e)
-    sidebar$.servers[name].set({ state: 'error', error: message, expanded: true })
-    showToast('error', `Failed to connect to ${name}: ${message}`)
+    const mismatch = sshHostMismatchMessage(message)
+    sidebar$.servers[name].set({ state: 'error', error: mismatch ?? message, expanded: true })
+    if (mismatch) ui$.sidebarCollapsed.set(false)
+    else showToast('error', `Failed to connect to ${name}: ${message}`)
   }
 }
 

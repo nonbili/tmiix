@@ -367,3 +367,60 @@ func TestNativeSSHEncryptedIdentityUsesPassphraseRegistry(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeSSHHostTrustAndQuietProbes(t *testing.T) {
+	f := startNativeSSHFixture(t, "")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	path := expandHome("~/.ssh/known_hosts")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	prompts := 0
+	trust := func(_ context.Context, _ string, host sshHostTrust) error {
+		prompts++
+		if host.KeyType != f.hostKey.Type() || host.Fingerprint != ssh.FingerprintSHA256(f.hostKey) ||
+			host.Address != fmt.Sprintf("%s:%d", f.server.Host, f.server.Port) {
+			return fmt.Errorf("unexpected host prompt: %+v", host)
+		}
+		return nil
+	}
+	transport := &nativeTransport{trust: trust}
+	t.Cleanup(transport.close)
+	if _, err := transport.run(ctx, f.server, "test-command", false); err == nil || prompts != 0 {
+		t.Fatalf("quiet unknown host: prompts = %d, err = %v", prompts, err)
+	}
+	if _, err := transport.run(ctx, f.server, "test-command", true); err != nil || prompts != 1 {
+		t.Fatalf("trust and continue: prompts = %d, err = %v", prompts, err)
+	}
+	transport.close()
+	stat, err := os.Stat(path)
+	if err != nil || stat.Mode().Perm() != 0o600 {
+		t.Fatalf("known_hosts permissions: %v, %v", stat, err)
+	}
+	second := &nativeTransport{trust: trust}
+	t.Cleanup(second.close)
+	if _, err := second.run(ctx, f.server, "test-command", false); err != nil || prompts != 1 {
+		t.Fatalf("known host: prompts = %d, err = %v", prompts, err)
+	}
+	if err := removeKnownSSHHost(path, f.server.sshAddress()); err != nil {
+		t.Fatal(err)
+	}
+	second.forgetHost(f.server.sshAddress())
+	if _, err := second.run(ctx, f.server, "test-command", false); err == nil || prompts != 1 {
+		t.Fatalf("removed host quiet probe: prompts = %d, err = %v", prompts, err)
+	}
+	if _, err := second.run(ctx, f.server, "test-command", true); err != nil || prompts != 2 {
+		t.Fatalf("removed host interactive probe: prompts = %d, err = %v", prompts, err)
+	}
+
+	second.close()
+	_, wrong := newTestSSHKey(t)
+	f.writeKnownHosts(t, wrong.PublicKey())
+	mismatch := &nativeTransport{trust: trust}
+	t.Cleanup(mismatch.close)
+	if _, err := mismatch.run(ctx, f.server, "test-command", true); err == nil ||
+		!bytes.Contains([]byte(err.Error()), []byte("host key mismatch")) || prompts != 2 {
+		t.Fatalf("host mismatch: prompts = %d, err = %v", prompts, err)
+	}
+}

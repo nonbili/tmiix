@@ -17,6 +17,7 @@ type passphraseRequest struct {
 	prompt       string
 	reply        chan string
 	cacheInAgent bool
+	hostTrust    bool
 }
 
 type passphraseRegistry struct {
@@ -50,6 +51,12 @@ func (r *passphraseRegistry) requestNative(ctx context.Context, owner, path stri
 }
 
 func (r *passphraseRegistry) register(owner, prompt string, cacheInAgent bool) *passphraseRequest {
+	req := r.addRequest(owner, prompt, cacheInAgent, false)
+	emitEvent("ssh:passphrase", map[string]string{"id": req.id, "prompt": prompt})
+	return req
+}
+
+func (r *passphraseRegistry) addRequest(owner, prompt string, cacheInAgent, hostTrust bool) *passphraseRequest {
 	var buf [8]byte
 	_, _ = rand.Read(buf[:])
 	req := &passphraseRequest{
@@ -58,27 +65,29 @@ func (r *passphraseRegistry) register(owner, prompt string, cacheInAgent bool) *
 		prompt:       prompt,
 		reply:        make(chan string, 1),
 		cacheInAgent: cacheInAgent,
+		hostTrust:    hostTrust,
 	}
 	r.mu.Lock()
 	r.pending[req.id] = req
 	r.mu.Unlock()
-	emitEvent("ssh:passphrase", map[string]string{
-		"id":     req.id,
-		"prompt": prompt,
-	})
 	return req
 }
 
 // resolve delivers value to the waiter and returns the original prompt (if any)
 // so callers can act on the parsed key path (e.g. push into ssh-agent).
 func (r *passphraseRegistry) resolve(id, value string) string {
+	return r.resolveRequest(id, value, false)
+}
+
+func (r *passphraseRegistry) resolveRequest(id, value string, hostTrust bool) string {
 	r.mu.Lock()
-	req, ok := r.pending[id]
-	delete(r.pending, id)
-	r.mu.Unlock()
-	if !ok {
+	req := r.pending[id]
+	if req == nil || req.hostTrust != hostTrust {
+		r.mu.Unlock()
 		return ""
 	}
+	delete(r.pending, id)
+	r.mu.Unlock()
 	req.reply <- value
 	close(req.reply)
 	if req.cacheInAgent {

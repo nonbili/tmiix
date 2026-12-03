@@ -1,5 +1,7 @@
+import { sshKeys$ } from '../../state/sshKeys'
+import { isAndroid } from '../../lib/platform'
 import { useValue } from '@legendapp/state/react'
-import { RefreshCw } from 'lucide-react'
+import { Pencil, RefreshCw } from 'lucide-react'
 import * as main from '../../../bindings/tmiix/models'
 import { remoteKey } from '../../lib/session'
 import { useContextMenu } from '../../lib/useContextMenu'
@@ -31,6 +33,7 @@ interface SidebarServerSectionProps {
 }
 
 export function SidebarServerSection({ server }: SidebarServerSectionProps) {
+  const nativeSSH = useValue(sshKeys$.enabled)
   const state = useValue(sidebar$.servers[server.name])
   const remoteSessions = useValue(sessions$.remote)
   useValue(tabs$.items)
@@ -52,6 +55,9 @@ export function SidebarServerSection({ server }: SidebarServerSectionProps) {
         : 'idle'
 
   const items: SectionMenuItem[] = [
+    ...(nativeSSH
+      ? [{ kind: 'button' as const, label: 'Edit server', onClick: () => sshKeys$.serverEditor.set({ server }) }]
+      : []),
     {
       kind: 'button',
       label: 'Open Shell',
@@ -109,9 +115,13 @@ export function SidebarServerSection({ server }: SidebarServerSectionProps) {
           connected || state?.state === 'error' ? () => disconnectServer(server.name) : undefined
         }
         rightSlot={
-          connected ? (
-            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-[120ms]">
-              <IconButton
+          connected || nativeSSH ? (
+            <div className={nativeSSH && isAndroid() ? 'flex items-center gap-1' : 'flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-[120ms]'}>
+              {nativeSSH && <IconButton icon={<Pencil size={13} />} title="Edit server" size={18} onClick={(e) => {
+                e.stopPropagation()
+                sshKeys$.serverEditor.set({ server })
+              }} />}
+              {connected && <IconButton
                 icon={<RefreshCw size={14} strokeWidth={1.7} />}
                 title="Refresh"
                 size={16}
@@ -120,7 +130,7 @@ export function SidebarServerSection({ server }: SidebarServerSectionProps) {
                   e.stopPropagation()
                   void loadServerSessions(server.name)
                 }}
-              />
+              />}
             </div>
           ) : undefined
         }
@@ -135,6 +145,7 @@ export function SidebarServerSection({ server }: SidebarServerSectionProps) {
           {state?.state === 'error' ? (
             <div className="mx-1.5 mb-2 rounded-[6px] border border-term-red/30 bg-term-red/10 px-3 py-2 text-term-red text-[11px] leading-[1.5] break-words">
               {state.error ?? 'connection failed'}
+              {nativeSSH && <button type="button" className="mt-1 block underline" onClick={() => void loadServerSessions(server.name)}>Retry</button>}
             </div>
           ) : state?.state === 'loaded' && srvSessions.length === 0 ? (
             <div className="mx-1.5 my-1 rounded-[6px] border border-border/70 bg-background/35 px-3 py-2 text-foreground-subtle text-[11px]">

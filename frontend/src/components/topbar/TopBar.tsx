@@ -254,7 +254,7 @@ export function TopBar() {
 
   return (
     <header
-      className={`flex gap-1 bg-surface/95 ${android ? 'min-w-0 overflow-hidden' : ''} border-b border-border select-none rounded-none ${
+      className={`flex gap-1 bg-surface/95 ${android ? 'min-w-0' : ''} border-b border-border select-none rounded-none ${
         isMac && !fullscreen ? 'h-9 items-center pl-[92px] pr-1' : 'h-9 items-center px-1'
       }`}
       style={isMac ? ({ '--wails-draggable': 'drag' } as any) : undefined}

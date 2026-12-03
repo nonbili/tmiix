@@ -5,6 +5,10 @@ import { AppHotkeys } from './components/app/AppHotkeys'
 import { AppPersistence } from './components/app/AppPersistence'
 import { AboutDialog } from './components/dialog/AboutDialog'
 import { AskpassDialog } from './components/dialog/AskpassDialog'
+import { SSHKnownHosts } from './components/dialog/SSHKnownHosts'
+import { SSHKeyManager } from './components/dialog/SSHKeyManager'
+import { SSHServerEditor } from './components/dialog/SSHServerEditor'
+import { SSHHostTrustDialog } from './components/dialog/SSHHostTrustDialog'
 import { ConfirmDialog } from './components/dialog/ConfirmDialog'
 import { ShortcutsDialog } from './components/dialog/ShortcutsDialog'
 import { CommandPalette } from './components/palette/CommandPalette'
@@ -31,6 +35,10 @@ function App() {
 
       <SessionPalette />
       <CommandPalette />
+      <SSHKeyManager />
+      <SSHKnownHosts />
+      <SSHServerEditor />
+      <SSHHostTrustDialog />
       <AskpassDialog />
       <ConfirmDialog />
       <AboutDialog />

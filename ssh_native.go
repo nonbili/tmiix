@@ -18,13 +18,13 @@ import (
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
-	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 const nativeSSHTimeout = 15 * time.Second
 
 type nativeTransport struct {
 	prompt func(ctx context.Context, owner, path string) (string, error)
+	trust  func(context.Context, string, sshHostTrust) error
 
 	mu         sync.Mutex
 	clients    map[SSHServer]*ssh.Client
@@ -38,6 +38,7 @@ type nativeConnectionAttempt struct {
 	client *ssh.Client
 	err    error
 	prompt bool
+	cancel context.CancelFunc
 }
 
 type cachedSSHSigner struct {
@@ -77,14 +78,15 @@ func (t *nativeTransport) client(ctx context.Context, server SSHServer, owner st
 			t.connecting = make(map[SSHServer]*nativeConnectionAttempt)
 			t.clients = make(map[SSHServer]*ssh.Client)
 		}
-		pending := &nativeConnectionAttempt{done: make(chan struct{}), prompt: prompt}
+		dialCtx, cancel := context.WithCancel(ctx)
+		pending := &nativeConnectionAttempt{done: make(chan struct{}), prompt: prompt, cancel: cancel}
 		t.connecting[server] = pending
 		t.mu.Unlock()
 
-		client, err := t.dial(ctx, server, owner, prompt)
+		client, err := t.dial(dialCtx, server, owner, prompt)
 		t.mu.Lock()
 		if err == nil {
-			if t.closed || ctx.Err() != nil {
+			if t.closed || dialCtx.Err() != nil {
 				_ = client.Close()
 				client, err = nil, context.Canceled
 			} else {
@@ -98,6 +100,7 @@ func (t *nativeTransport) client(ctx context.Context, server SSHServer, owner st
 		delete(t.connecting, server)
 		close(pending.done)
 		t.mu.Unlock()
+		cancel()
 		return client, err
 	}
 }
@@ -115,6 +118,27 @@ func (t *nativeTransport) forgetClient(server SSHServer, client *ssh.Client) {
 	}
 	t.mu.Unlock()
 	_ = client.Close()
+}
+
+func (t *nativeTransport) forgetHost(token string) {
+	token = knownHostToken(token)
+	t.mu.Lock()
+	var clients []*ssh.Client
+	for server, client := range t.clients {
+		if knownHostMatches(token, server.sshAddress()) {
+			delete(t.clients, server)
+			clients = append(clients, client)
+		}
+	}
+	for server, attempt := range t.connecting {
+		if knownHostMatches(token, server.sshAddress()) {
+			attempt.cancel()
+		}
+	}
+	t.mu.Unlock()
+	for _, client := range clients {
+		_ = client.Close()
+	}
 }
 
 func (t *nativeTransport) close() {
@@ -166,17 +190,21 @@ func keepNativeSSHAlive(client *ssh.Client, done <-chan struct{}) {
 	}
 }
 
-func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner string, prompt bool) (*ssh.Client, error) {
-	sshDir, err := sshDirectory()
-	if err != nil {
-		return nil, err
-	}
+func (server SSHServer) sshAddress() string {
 	host := strings.TrimPrefix(strings.TrimSuffix(server.Host, "]"), "[")
 	port := server.Port
 	if port == 0 {
 		port = 22
 	}
-	address := net.JoinHostPort(host, strconv.Itoa(port))
+	return net.JoinHostPort(host, strconv.Itoa(port))
+}
+
+func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner string, prompt bool) (*ssh.Client, error) {
+	sshDir, err := sshDirectory()
+	if err != nil {
+		return nil, err
+	}
+	address := server.sshAddress()
 	username := server.User
 	if username == "" {
 		localUser, err := user.Current()
@@ -186,26 +214,6 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 		username = localUser.Username
 	}
 	knownHostsPath := filepath.Join(sshDir, "known_hosts")
-	verify, err := knownhosts.New(knownHostsPath)
-	if err != nil {
-		return nil, fmt.Errorf("load SSH host keys: %w", err)
-	}
-	config := &ssh.ClientConfig{
-		User: username,
-		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
-			err := verify(hostname, remote, key)
-			var keyErr *knownhosts.KeyError
-			if errors.As(err, &keyErr) {
-				if len(keyErr.Want) == 0 {
-					// TODO: Offer an explicit host-key trust prompt.
-					return fmt.Errorf("unknown SSH host key for %s in %s (%s)", address, knownHostsPath, ssh.FingerprintSHA256(key))
-				}
-				return fmt.Errorf("SSH host key mismatch for %s in %s: %w", address, knownHostsPath, err)
-			}
-			return err
-		},
-	}
-
 	dialer := net.Dialer{Timeout: nativeSSHTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
@@ -214,6 +222,27 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	_ = conn.SetDeadline(time.Now().Add(nativeSSHTimeout))
+
+	config := &ssh.ClientConfig{
+		User: username,
+		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+			knownHostsMu.Lock()
+			unknown, err := checkKnownHost(knownHostsPath, hostname, remote, key)
+			knownHostsMu.Unlock()
+			if !unknown || !prompt || t.trust == nil {
+				return err
+			}
+			_ = conn.SetDeadline(time.Time{})
+			trustErr := t.trust(ctx, owner, sshHostTrust{
+				Address: hostname, KeyType: key.Type(), Fingerprint: ssh.FingerprintSHA256(key),
+			})
+			_ = conn.SetDeadline(time.Now().Add(nativeSSHTimeout))
+			if trustErr != nil {
+				return trustErr
+			}
+			return trustKnownHost(knownHostsPath, hostname, remote, key)
+		},
+	}
 
 	// The auth callback runs after host verification. Try agent signers first,
 	// then load each key only as needed.

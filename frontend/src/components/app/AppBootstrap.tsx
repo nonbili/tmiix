@@ -1,3 +1,4 @@
+import { loadSSHKeyCapability } from '../../state/sshKeys'
 import { useValue } from '@legendapp/state/react'
 import { useEffect } from 'react'
 import { isAndroid } from '../../lib/platform'
@@ -31,6 +32,7 @@ export function AppBootstrap() {
 
   useEffect(() => {
     void refreshSnippets()
+    void loadSSHKeyCapability().catch(() => {})
     void (async () => {
       await refreshServers()
       if (autoConnectedOnce) return

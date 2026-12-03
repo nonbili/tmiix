@@ -23,7 +23,6 @@ func sshDirectory() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// TODO: Add in-app private key import and an explicit host trust prompt.
 	return filepath.Join(dir, "ssh"), nil
 }
 
