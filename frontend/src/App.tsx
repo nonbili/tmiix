@@ -28,7 +28,7 @@ function App() {
       <AppHotkeys />
       <TopBar />
 
-      <div className={'grid grid-cols-[auto_1fr] min-h-0 overflow-hidden' + (isAndroid() ? ' android-workspace' : '')}>
+      <div className={'relative grid grid-cols-[auto_1fr] min-h-0 overflow-hidden' + (isAndroid() ? ' android-workspace' : '')}>
         <Sidebar />
         <TerminalWorkspace />
       </div>

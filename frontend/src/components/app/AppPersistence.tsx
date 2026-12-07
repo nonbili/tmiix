@@ -5,6 +5,7 @@ import {
   SIDEBAR_STORAGE_KEY,
   SIDEBAR_VIEW_STORAGE_KEY,
   SIDEBAR_WIDTH_STORAGE_KEY,
+  SNIPPET_EDITOR_WIDTH_STORAGE_KEY,
   THEME_STORAGE_KEY,
   UI_THEME_STORAGE_KEY,
   writeStoredTabsState,
@@ -19,6 +20,7 @@ export function AppPersistence() {
   const sidebarCollapsed = useValue(ui$.sidebarCollapsed)
   const sidebarView = useValue(ui$.sidebarView)
   const sidebarWidth = useValue(ui$.sidebarWidth)
+  const snippetEditorWidth = useValue(ui$.snippetEditorWidth)
   const recentSessions = useValue(sessions$.recent)
   const themeId = useValue(ui$.themeId)
   const uiThemeId = useValue(ui$.uiThemeId)
@@ -48,6 +50,14 @@ export function AppPersistence() {
       /* ignore */
     }
   }, [sidebarWidth])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SNIPPET_EDITOR_WIDTH_STORAGE_KEY, String(snippetEditorWidth))
+    } catch {
+      /* ignore */
+    }
+  }, [snippetEditorWidth])
 
   useEffect(() => {
     try {

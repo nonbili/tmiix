@@ -7,6 +7,7 @@ export const UI_THEME_STORAGE_KEY = 'tmiix.ui.theme'
 export const SIDEBAR_STORAGE_KEY = 'tmiix.sidebar.collapsed'
 export const SIDEBAR_VIEW_STORAGE_KEY = 'tmiix.sidebar.view'
 export const SIDEBAR_WIDTH_STORAGE_KEY = 'tmiix.sidebar.width'
+export const SNIPPET_EDITOR_WIDTH_STORAGE_KEY = 'tmiix.snippetEditor.width'
 export const RECENT_SESSIONS_STORAGE_KEY = 'tmiix.recent.sessions'
 export const LOCAL_COLOR_STORAGE_KEY = 'tmiix.local.color'
 export const TABS_STORAGE_KEY = 'tmiix.tabs'
@@ -43,6 +44,23 @@ export function readStoredSidebarWidth(): number {
     return Number.isFinite(stored) && stored > 0 ? clampSidebarWidth(stored) : DEFAULT_SIDEBAR_WIDTH
   } catch {
     return DEFAULT_SIDEBAR_WIDTH
+  }
+}
+
+export const DEFAULT_SNIPPET_EDITOR_WIDTH = 560
+export const MIN_SNIPPET_EDITOR_WIDTH = 360
+export const MAX_SNIPPET_EDITOR_WIDTH = 1200
+
+export function clampSnippetEditorWidth(width: number): number {
+  return Math.min(MAX_SNIPPET_EDITOR_WIDTH, Math.max(MIN_SNIPPET_EDITOR_WIDTH, Math.round(width)))
+}
+
+export function readStoredSnippetEditorWidth(): number {
+  try {
+    const stored = Number(window.localStorage.getItem(SNIPPET_EDITOR_WIDTH_STORAGE_KEY))
+    return Number.isFinite(stored) && stored > 0 ? clampSnippetEditorWidth(stored) : DEFAULT_SNIPPET_EDITOR_WIDTH
+  } catch {
+    return DEFAULT_SNIPPET_EDITOR_WIDTH
   }
 }
 

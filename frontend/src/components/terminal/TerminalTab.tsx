@@ -9,7 +9,7 @@ import { ClipboardGetText, ClipboardSetText, EventsOn } from '../../lib/runtime'
 import { isMac, matchAction } from '../../lib/keybindings'
 import { getTheme } from '../../themes'
 import { ui$ } from '../../state/ui'
-import { runbookDialog$ } from '../../state/snippets'
+import { runbookDialog$, snippetEditor$ } from '../../state/snippets'
 import { canOpenTmuxHere, checkTabForSession, handleTabReadyFromBackend, openTmuxHere, reconnectTab, updateTabLabel } from '../../state/tabs'
 import type { Tab } from '../../types'
 import { useContextMenu } from '../../lib/useContextMenu'
@@ -222,6 +222,14 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
     aboutOpen ||
     shortcutsOpen ||
     runbookDialogOpen
+  // The desktop snippet editor floats beside the terminal; while it is open the
+  // terminal stops pulling focus and redirecting keys, and reclaims focus once
+  // it closes.
+  const snippetEditorOpen = useValue(snippetEditor$.open)
+  const sidebarCollapsed = useValue(ui$.sidebarCollapsed)
+  const sidebarView = useValue(ui$.sidebarView)
+  // Mirrors when Sidebar renders the overlay.
+  const editorHoldsFocus = !android && snippetEditorOpen && !sidebarCollapsed && sidebarView === 'snippets'
   const disconnected = tab.status === 'disconnected'
 
   useEffect(() => {
@@ -522,15 +530,15 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
         const d = fit.proposeDimensions()
         if (d) void ResizeTab(tabId, d.cols, d.rows)
       }
-      if (!android && !hasOpenOverlay() && !isAppTextEntry(document.activeElement)) term?.focus()
+      if (!android && !editorHoldsFocus && !hasOpenOverlay() && !isAppTextEntry(document.activeElement)) term?.focus()
     }, 0)
     return () => window.clearTimeout(id)
-  }, [active, tabId, overlayOpen, disconnected, android])
+  }, [active, tabId, overlayOpen, disconnected, android, editorHoldsFocus])
 
   // Keep the active terminal receiving input unless focus is legitimately in an
   // app UI input component or an overlay (dialog/menu) is open.
   useEffect(() => {
-    if (!active || overlayOpen || disconnected) return
+    if (!active || overlayOpen || editorHoldsFocus || disconnected) return
     let timer: number | undefined
     const scheduleFocusRestore = () => {
       window.clearTimeout(timer)
@@ -605,7 +613,7 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
       window.removeEventListener('keydown', onKeyDown)
       window.clearTimeout(timer)
     }
-  }, [active, overlayOpen, disconnected, android])
+  }, [active, overlayOpen, editorHoldsFocus, disconnected, android])
 
   useEffect(() => {
     if (android || tab.status !== 'connected') return
@@ -616,12 +624,18 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
         const size = fit.proposeDimensions()
         if (size) void ResizeTab(tabId, size.cols, size.rows)
       }
-      if (active && !overlayOpen && !hasOpenOverlay() && !isAppTextEntry(document.activeElement)) {
+      if (
+        active &&
+        !overlayOpen &&
+        !hasOpenOverlay() &&
+        !editorHoldsFocus &&
+        !isAppTextEntry(document.activeElement)
+      ) {
         termRef.current?.focus()
       }
     }, 50)
     return () => window.clearTimeout(id)
-  }, [android, tab.status, tabId, active, overlayOpen])
+  }, [android, tab.status, tabId, active, overlayOpen, editorHoldsFocus])
 
   const sendExtraKey = (key: string) => {
     const terminal = termRef.current

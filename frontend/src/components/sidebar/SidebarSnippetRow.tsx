@@ -7,12 +7,13 @@ import { SidebarSectionMenu, type SectionMenuItem } from './SidebarSectionMenu'
 
 interface SidebarSnippetRowProps {
   snippet: main.Snippet
+  active?: boolean
   onOpen: () => void
   onRun: () => void
   contextMenuItems?: SectionMenuItem[]
 }
 
-export function SidebarSnippetRow({ snippet, onOpen, onRun, contextMenuItems }: SidebarSnippetRowProps) {
+export function SidebarSnippetRow({ snippet, active = false, onOpen, onRun, contextMenuItems }: SidebarSnippetRowProps) {
   const destination = snippet.tab === 'new-tab' ? snippet.target || 'new tab' : null
   const menu = useContextMenu()
   const hasContextMenu = contextMenuItems && contextMenuItems.length > 0
@@ -20,7 +21,9 @@ export function SidebarSnippetRow({ snippet, onOpen, onRun, contextMenuItems }: 
   return (
     <>
       <div
-        className="group relative w-[calc(100%-12px)] mx-1.5 flex items-center gap-2 cursor-pointer px-2 py-1 h-7 rounded-[6px] text-foreground-muted transition-[background,color] hover:bg-elevated/60 hover:text-foreground"
+        className={`group relative w-[calc(100%-12px)] mx-1.5 flex items-center gap-2 cursor-pointer px-2 py-1 h-7 rounded-[6px] transition-[background,color] ${
+          active ? 'bg-accent-soft text-foreground' : 'text-foreground-muted hover:bg-elevated/60 hover:text-foreground'
+        }`}
         onClick={onOpen}
         onContextMenu={hasContextMenu ? menu.onContextMenu : undefined}
         title="Edit snippet"

@@ -11,7 +11,9 @@ export function SidebarSnippetsSection() {
   const runbooks = useValue(snippets$.runbooks)
   const editorOpen = useValue(snippetEditor$.open)
 
-  if (editorOpen) {
+  // On Android the drawer is already most of the screen, so the editor replaces
+  // the list there. On desktop it opens as an overlay beside the sidebar.
+  if (editorOpen && isAndroid()) {
     return <SnippetEditorPane />
   }
 

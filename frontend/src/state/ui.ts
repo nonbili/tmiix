@@ -1,10 +1,12 @@
 import { observable } from '@legendapp/state'
 import {
   clampSidebarWidth,
+  clampSnippetEditorWidth,
   readStoredLocalColor,
   readStoredSidebarCollapsed,
   readStoredSidebarView,
   readStoredSidebarWidth,
+  readStoredSnippetEditorWidth,
   readStoredThemeId,
   readStoredUIThemeId,
   writeStoredLocalColor,
@@ -19,6 +21,7 @@ export const ui$ = observable({
   sidebarCollapsed: readStoredSidebarCollapsed(),
   sidebarView: readStoredSidebarView(),
   sidebarWidth: readStoredSidebarWidth(),
+  snippetEditorWidth: readStoredSnippetEditorWidth(),
   askpass: {
     open: false,
     id: '',
@@ -96,6 +99,10 @@ export function setSidebarView(view: SidebarView) {
 
 export function setSidebarWidth(width: number) {
   ui$.sidebarWidth.set(clampSidebarWidth(width))
+}
+
+export function setSnippetEditorWidth(width: number) {
+  ui$.snippetEditorWidth.set(clampSnippetEditorWidth(width))
 }
 
 export function setThemeId(themeId: string) {

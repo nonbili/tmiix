@@ -11,6 +11,7 @@ import {
   runSnippetEditorDraft,
   saveSnippetEditor,
   snippetEditor$,
+  snippets$,
 } from '../../state/snippets'
 import { openAddServer } from '../../state/sshKeys'
 import { CodeTextarea } from '../CodeTextarea'
@@ -22,6 +23,8 @@ export function SnippetEditorPane() {
   const state = useValue(snippetEditor$)
   const servers = useValue(servers$.items)
   const configHosts = useValue(servers$.configHosts)
+  // Subscribe so the "Inherit (...)" label follows runbook edits and renames.
+  useValue(snippets$.runbooks)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [running, setRunning] = useState(false)
@@ -80,8 +83,8 @@ export function SnippetEditorPane() {
 
   const remove = async () => {
     if (state.oldName === null) return
+    // deleteSnippet closes the editor itself, and only if the delete is confirmed.
     await deleteSnippet({ runbook: state.runbook, name: state.oldName })
-    closeSnippetEditor()
   }
 
   return (

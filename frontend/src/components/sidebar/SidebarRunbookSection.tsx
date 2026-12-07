@@ -10,6 +10,7 @@ import {
   openEditRunbookDialog,
   openEditSnippetEditor,
   runSnippet,
+  snippetEditor$,
   snippets$,
   toggleRunbook,
 } from '../../state/snippets'
@@ -23,6 +24,10 @@ interface SidebarRunbookSectionProps {
 
 export function SidebarRunbookSection({ runbook }: SidebarRunbookSectionProps) {
   const expanded = useValue(snippets$.expanded[runbook.name]) ?? false
+  const editorOpen = useValue(snippetEditor$.open)
+  const editorRunbook = useValue(snippetEditor$.runbook)
+  const editorSnippet = useValue(snippetEditor$.oldName)
+  const activeSnippet = editorOpen && editorRunbook === runbook.name ? editorSnippet : null
   const menu = useContextMenu()
 
   const menuItems: SectionMenuItem[] = [
@@ -68,6 +73,7 @@ export function SidebarRunbookSection({ runbook }: SidebarRunbookSectionProps) {
               <SidebarSnippetRow
                 key={snippet.name}
                 snippet={snippet}
+                active={snippet.name === activeSnippet}
                 onOpen={() => openEditSnippetEditor(snippet)}
                 onRun={() => void runSnippet(snippet)}
                 contextMenuItems={[

@@ -140,6 +140,17 @@ button {
   }
 }
 
+@keyframes slide-in-from-left {
+  from {
+    transform: translateX(-0.5rem);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
 .animate-in {
   animation-duration: 200ms;
   animation-timing-function: cubic-bezier(0, 0, 0.2, 1);
@@ -164,6 +175,10 @@ button {
 
 .slide-in-from-right-2 {
   animation-name: slide-in-from-right;
+}
+
+.slide-in-from-left-2 {
+  animation-name: slide-in-from-left;
 }
 
 .android-drawer-backdrop {

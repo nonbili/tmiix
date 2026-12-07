@@ -82,6 +82,9 @@ export interface SnippetEditorState {
   open: boolean
   runbook: string
   oldName: string | null // null when creating
+  // Bumped on every open, so the editor view can reset its local state when
+  // you switch to another snippet without closing it.
+  editId: number
   name: string
   tab: '' | 'current-tab' | 'new-tab' // '' = inherit from runbook
   target: string
@@ -102,6 +105,7 @@ export const snippetEditor$ = observable<SnippetEditorState>({
   open: false,
   runbook: '',
   oldName: null,
+  editId: 0,
   name: '',
   tab: '',
   target: '',
@@ -145,9 +149,13 @@ export async function saveRunbookDialog() {
   if (!canSaveNewTabTarget(state.tab, state.target, isAndroid())) {
     throw new Error('Add an SSH server to run in a new tab')
   }
-  await SaveRunbook(state.oldName ?? '', state.name.trim(), state.tab, state.target.trim())
+  const name = state.name.trim()
+  await SaveRunbook(state.oldName ?? '', name, state.tab, state.target.trim())
   closeRunbookDialog()
   await refreshSnippets()
+  if (state.oldName !== null && snippetEditor$.runbook.peek() === state.oldName) {
+    snippetEditor$.runbook.set(name)
+  }
 }
 
 export async function deleteRunbook(name: string) {
@@ -159,11 +167,21 @@ export async function deleteRunbook(name: string) {
   })
   if (!confirmed) return
   await DeleteRunbook(name)
+  if (snippetEditor$.open.peek() && snippetEditor$.runbook.peek() === name) closeSnippetEditor()
   await refreshSnippets()
 }
 
 export function openCreateSnippetEditor(runbook: string) {
-  snippetEditor$.set({ open: true, runbook, oldName: null, name: '', tab: '', target: '', body: '' })
+  snippetEditor$.set({
+    open: true,
+    runbook,
+    oldName: null,
+    editId: snippetEditor$.editId.peek() + 1,
+    name: '',
+    tab: '',
+    target: '',
+    body: '',
+  })
 }
 
 export function openEditSnippetEditor(snippet: main.Snippet) {
@@ -180,6 +198,7 @@ export function openEditSnippetEditor(snippet: main.Snippet) {
     open: true,
     runbook: snippet.runbook,
     oldName: snippet.name,
+    editId: snippetEditor$.editId.peek() + 1,
     name: snippet.name,
     tab,
     target,
@@ -206,6 +225,8 @@ export async function saveSnippetEditor() {
     state.target.trim(),
   )
   await refreshSnippets()
+  // A different snippet was opened while saving: leave its editor state alone.
+  if (!snippetEditor$.open.peek() || snippetEditor$.editId.peek() !== state.editId) return
   // Keep editing (now as an edit of the just-saved snippet) rather than
   // closing, so Save + Run-to-test can be repeated in a loop.
   snippetEditor$.oldName.set(state.name.trim())
@@ -246,5 +267,7 @@ export async function deleteSnippet(snippet: { runbook: string; name: string }) 
   })
   if (!confirmed) return
   await DeleteSnippet(snippet.runbook, snippet.name)
+  const editor = snippetEditor$.peek()
+  if (editor.open && editor.runbook === snippet.runbook && editor.oldName === snippet.name) closeSnippetEditor()
   await refreshSnippets()
 }

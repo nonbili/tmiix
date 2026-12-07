@@ -11,6 +11,7 @@ import { SidebarLocalHeader, SidebarLocalSessions } from './SidebarLocalSection'
 import { SidebarSectionMenu, type SectionMenuItem } from './SidebarSectionMenu'
 import { SidebarServerSection } from './SidebarServerSection'
 import { SidebarSnippetsSection } from './SidebarSnippetsSection'
+import { SnippetEditorOverlay } from './SnippetEditorOverlay'
 
 export function Sidebar() {
   const collapsed = useValue(ui$.sidebarCollapsed)
@@ -129,6 +130,8 @@ export function Sidebar() {
           onPointerDown={startResize}
         />
       </aside>
+
+      {!android && !collapsed && view === 'snippets' ? <SnippetEditorOverlay left={width} /> : null}
 
       {menu.open ? (
         <SidebarSectionMenu
