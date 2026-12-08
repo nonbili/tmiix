@@ -476,15 +476,15 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
         terminal.options.letterSpacing = settings.font?.letterSpacing ?? DEFAULT_FONT.letterSpacing
         terminal.options.fontWeight = DEFAULT_FONT.weight
         terminal.options.fontWeightBold = DEFAULT_FONT.boldWeight
-        terminal.clearTextureAtlas?.()
         sync()
       })
       .catch(() => {})
 
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       void document.fonts.ready.then(() => {
-        terminal.clearTextureAtlas?.()
+        if (disposed) return
         sync()
+        terminal.refresh(0, terminal.rows - 1)
       })
     }
 
@@ -521,10 +521,9 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
     const id = window.setTimeout(() => {
       const fit = fitRef.current
       const term = termRef.current
-      if (term) {
-        term.clearTextureAtlas?.()
-        term.refresh(0, term.rows - 1)
-      }
+      // WebGL tabs can share a glyph atlas. Repaint this tab without clearing
+      // glyphs that another tab still uses.
+      term?.refresh(0, term.rows - 1)
       if (fit) {
         fit.fit()
         const d = fit.proposeDimensions()

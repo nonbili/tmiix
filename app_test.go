@@ -190,7 +190,7 @@ func TestFilterRemoteTTYMarkerGivesUpAfterLimit(t *testing.T) {
 	s := &ptySession{serverName: "box"}
 
 	noise := strings.Repeat("x", remoteTTYScanLimit+1)
-	out := app.filterRemoteTTYMarker(s, []byte(noise))
+	out, _ := app.filterTabOutput("tab1", s, []byte(noise))
 	if string(out) != noise {
 		t.Fatalf("forwarded %d bytes, want all %d passed through", len(out), len(noise))
 	}

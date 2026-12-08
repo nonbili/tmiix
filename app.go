@@ -20,8 +20,12 @@ type ptySession struct {
 	pid             int
 	gen             uint64
 	watchPassphrase bool
-	serverName      string
-	lineBuf         []byte
+	// authenticated is set once the remote shell prints its tty marker.
+	// After that, passphrase prompts come from programs inside the session
+	// and are left for the terminal. Touched only by readTab.
+	authenticated bool
+	serverName    string
+	lineBuf       []byte
 	// remoteTTY is the tty on the server, reported by the marker in
 	// remoteTTYReport. Guarded by App.mu; see DetectTabSession.
 	remoteTTY string
@@ -279,16 +283,12 @@ func (a *App) readTab(tabId string, s *ptySession) {
 	for {
 		n, err := s.stream.Read(buf)
 		if n > 0 {
-			data := buf[:n]
-			if s.watchPassphrase {
-				data = a.filterPassphrase(tabId, s, data)
-			}
-			if !s.ttyDone {
-				data = a.filterRemoteTTYMarker(s, data)
+			data, ready := a.filterTabOutput(tabId, s, buf[:n])
+			if ready {
 				a.mu.Lock()
-				ready := a.tabs[tabId] == s && s.remoteTTY != ""
+				current := a.tabs[tabId] == s
 				a.mu.Unlock()
-				if ready {
+				if current {
 					emitEvent("terminal:ready:"+tabId, nil)
 				}
 			}
@@ -338,6 +338,50 @@ func (a *App) readTab(tabId string, s *ptySession) {
 	emitEvent("terminal:closed:"+tabId, werr == nil)
 }
 
+func (a *App) filterTabOutput(tabId string, s *ptySession, data []byte) (output []byte, ready bool) {
+	if s.ttyDone {
+		if s.watchPassphrase && !s.authenticated {
+			data = a.filterPassphrase(tabId, s, data)
+		}
+		return data, false
+	}
+
+	data = a.filterRemoteTTYMarker(s, data)
+	if s.ttyDone {
+		// The marker is printed by the remote shell, so SSH has
+		// authenticated: any later "Enter passphrase" prompt comes from a
+		// program inside the session (e.g. git push) and must reach the
+		// terminal untouched. The marker and the first tmux redraw can
+		// arrive in the same read, so stop watching before filtering.
+		s.authenticated = true
+		data = append(s.lineBuf, data...)
+		s.lineBuf = nil
+		return data, s.remoteTTY != ""
+	}
+
+	if s.watchPassphrase {
+		data = a.filterPassphrase(tabId, s, data)
+	}
+	// Count only output that reaches the terminal, so intercepted login
+	// prompts do not use up the budget for finding the marker.
+	s.ttyScanned += len(data)
+	// ttyBuf holds a possible marker that started within the budget (a
+	// partial prefix, or a full prefix waiting for its BEL). Let it finish,
+	// within a bound for a tty path.
+	if s.ttyScanned > remoteTTYScanLimit || len(s.ttyBuf) > remoteTTYMarkerMaxLen {
+		// Give up on the marker. Keep intercepting prompts: without the
+		// marker we cannot tell whether SSH has authenticated.
+		s.ttyDone = true
+		held := s.ttyBuf
+		s.ttyBuf = nil
+		if s.watchPassphrase {
+			held = a.filterPassphrase(tabId, s, held)
+		}
+		data = append(data, held...)
+	}
+	return data, false
+}
+
 // filterPassphrase scans pty output for ssh passphrase prompts. When it finds
 // one, it routes the prompt to the UI via the passphrase registry, blocks for
 // the reply, writes it back into the pty, and returns bytes to forward to the
@@ -374,12 +418,15 @@ const remoteTTYMarkerEnd = 0x07 // BEL
 // remoteTTYScanLimit bounds how much output we buffer looking for the marker.
 // It is printed before the login shell execs, so it always lands in the first
 // bytes; the limit just stops us scanning forever on an older/custom setup
-// that never emits it.
+// that never emits it. filterTabOutput enforces it.
 const remoteTTYScanLimit = 8192
+
+// remoteTTYMarkerMaxLen bounds a marker that started within the scan limit
+// but has not reached its BEL yet.
+const remoteTTYMarkerMaxLen = 512
 
 func (a *App) filterRemoteTTYMarker(s *ptySession, data []byte) []byte {
 	s.ttyBuf = append(s.ttyBuf, data...)
-	s.ttyScanned += len(data)
 
 	flush := func(keep int) []byte {
 		out := append([]byte(nil), s.ttyBuf[:len(s.ttyBuf)-keep]...)
@@ -389,12 +436,7 @@ func (a *App) filterRemoteTTYMarker(s *ptySession, data []byte) []byte {
 
 	idx := bytes.Index(s.ttyBuf, remoteTTYMarkerStart)
 	if idx < 0 {
-		keep := triggerTailLen(s.ttyBuf, remoteTTYMarkerStart)
-		if s.ttyScanned > remoteTTYScanLimit {
-			s.ttyDone = true
-			keep = 0
-		}
-		return flush(keep)
+		return flush(triggerTailLen(s.ttyBuf, remoteTTYMarkerStart))
 	}
 
 	tail := s.ttyBuf[idx+len(remoteTTYMarkerStart):]
