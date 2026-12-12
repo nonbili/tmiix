@@ -9,6 +9,7 @@ import { ClipboardGetText, ClipboardSetText, EventsOn } from '../../lib/runtime'
 import { isMac, matchAction } from '../../lib/keybindings'
 import { getTheme } from '../../themes'
 import { ui$ } from '../../state/ui'
+import { keyRow$ } from '../../state/keyRow'
 import { runbookDialog$, snippetEditor$ } from '../../state/snippets'
 import { canOpenTmuxHere, checkTabForSession, handleTabReadyFromBackend, openTmuxHere, reconnectTab, updateTabLabel } from '../../state/tabs'
 import type { Tab } from '../../types'
@@ -666,6 +667,15 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
     }, 50)
     return () => window.clearTimeout(id)
   }, [android, tab.status, tabId, active, overlayOpen, editorHoldsFocus])
+
+  // Without its key, a modifier could not be seen or turned off.
+  const rowKeys = useValue(keyRow$.row.keys)
+  useEffect(() => {
+    const current = modifiersRef.current
+    const ctrl = rowKeys.includes('Ctrl') ? current.ctrl : 'off'
+    const alt = rowKeys.includes('Alt') && current.alt
+    if (ctrl !== current.ctrl || alt !== current.alt) setModifiers({ ctrl, alt })
+  }, [rowKeys])
 
   const sendExtraKey = (key: string) => {
     const terminal = termRef.current

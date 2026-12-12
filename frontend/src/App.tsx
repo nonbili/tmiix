@@ -11,6 +11,7 @@ import { SSHKeyManager } from './components/dialog/SSHKeyManager'
 import { SSHServerEditor } from './components/dialog/SSHServerEditor'
 import { SSHHostTrustDialog } from './components/dialog/SSHHostTrustDialog'
 import { ConfirmDialog } from './components/dialog/ConfirmDialog'
+import { KeyRowDialog } from './components/dialog/KeyRowDialog'
 import { ShortcutsDialog } from './components/dialog/ShortcutsDialog'
 import { CommandPalette } from './components/palette/CommandPalette'
 import { SessionPalette } from './components/palette/SessionPalette'
@@ -43,7 +44,7 @@ function App() {
       <AskpassDialog />
       <ConfirmDialog />
       <AboutDialog />
-      {!isAndroid() && <ShortcutsDialog />}
+      {isAndroid() ? <KeyRowDialog /> : <ShortcutsDialog />}
       <RunbookDialog />
       <Toaster />
       {isAndroid() && <AppAutoLock />}

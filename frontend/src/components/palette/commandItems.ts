@@ -104,6 +104,13 @@ export const ROOT_COMMAND_ITEMS: CommandItemSpec[] = [
     desktopOnly: true,
   },
   {
+    id: 'customize-key-row',
+    label: 'Customize key row',
+    detail: 'Choose, reorder and resize the keys below the terminal',
+    aliases: ['keys', 'key row', 'keyboard', 'extra keys', 'customize'],
+    androidOnly: true,
+  },
+  {
     id: 'lock-now',
     label: 'Lock now',
     detail: 'Forget unlocked SSH keys and close connections',

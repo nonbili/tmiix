@@ -9,6 +9,7 @@ import { openAbout, openCommandPalette, openRemotePalette, openShortcuts } from 
 import { showToast } from '../../state/toasts'
 import { reloadSettings } from '../../lib/reloadSettings'
 import { isAndroid } from '../../lib/platform'
+import { openKeyRowEditor } from '../../state/keyRow'
 import { lockNow } from '../../state/lock'
 import { IconButton } from '../button/IconButton'
 
@@ -114,10 +115,16 @@ export function TopBarMenu() {
             </>
           )}
           {android && (
-            <MenuItem icon={<Lock size={13} />} label="Lock now" onClick={() => {
-              close()
-              void lockNow()
-            }} />
+            <>
+              <MenuItem icon={<Keyboard size={13} strokeWidth={1.7} />} label="Key row" onClick={() => {
+                close()
+                openKeyRowEditor()
+              }} />
+              <MenuItem icon={<Lock size={13} />} label="Lock now" onClick={() => {
+                close()
+                void lockNow()
+              }} />
+            </>
           )}
           <div className="mx-1 my-1 border-t border-border/60" />
           {!android && (

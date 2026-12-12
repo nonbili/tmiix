@@ -1,5 +1,6 @@
 import { DEFAULT_THEME_ID } from '../themes'
 import { SYSTEM_UI_THEME_ID } from '../uiThemes'
+import { customizedKeyRow, parseKeyRow, type KeyRow } from './keyRow'
 import { remoteKey } from './session'
 
 export const THEME_STORAGE_KEY = 'tmiix.terminal.theme'
@@ -11,6 +12,7 @@ export const SNIPPET_EDITOR_WIDTH_STORAGE_KEY = 'tmiix.snippetEditor.width'
 export const RECENT_SESSIONS_STORAGE_KEY = 'tmiix.recent.sessions'
 export const LOCAL_COLOR_STORAGE_KEY = 'tmiix.local.color'
 export const TABS_STORAGE_KEY = 'tmiix.tabs'
+export const KEY_ROW_STORAGE_KEY = 'tmiix.keyRow'
 export const MAX_RECENT_SESSIONS = 8
 
 export type StoredTab =
@@ -192,6 +194,24 @@ export function readStoredTabsState(): StoredTabsState {
 export function writeStoredTabsState(state: StoredTabsState) {
   try {
     window.localStorage.setItem(TABS_STORAGE_KEY, JSON.stringify(state))
+  } catch {
+    /* ignore */
+  }
+}
+
+export function readStoredKeyRow(): KeyRow {
+  try {
+    return parseKeyRow(JSON.parse(window.localStorage.getItem(KEY_ROW_STORAGE_KEY) ?? 'null'))
+  } catch {
+    return parseKeyRow(null)
+  }
+}
+
+export function writeStoredKeyRow(row: KeyRow) {
+  try {
+    const customized = customizedKeyRow(row)
+    if (customized) window.localStorage.setItem(KEY_ROW_STORAGE_KEY, JSON.stringify(customized))
+    else window.localStorage.removeItem(KEY_ROW_STORAGE_KEY)
   } catch {
     /* ignore */
   }

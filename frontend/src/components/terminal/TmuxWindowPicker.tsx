@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronUp } from 'lucide-react'
 import type { TmuxWindow } from '../../../bindings/tmiix/models'
 import { useLongPress } from '../../lib/useLongPress'
@@ -26,14 +26,26 @@ function PaneDots({ item }: { item: TmuxWindow }) {
 }
 
 // A menu on narrow screens, and a button for each window on wide ones. The
-// parent is the size container.
+// parent is the size container and sets the height of the buttons.
 export function TmuxWindowPicker({ windows, onSelect }: TmuxWindowPickerProps) {
   const [open, setOpen] = useState(false)
+  // The menu opens above the bar, which can have several rows.
+  const [barHeight, setBarHeight] = useState(0)
+  const menuButton = useRef<HTMLButtonElement | null>(null)
   const activeButton = useRef<HTMLButtonElement | null>(null)
   const active = windows.find((item) => item.active)
   useEffect(() => {
     activeButton.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [active?.id])
+  useLayoutEffect(() => {
+    const bar = menuButton.current?.closest<HTMLElement>('[data-key-bar]')
+    if (!open || !bar) return
+    const measure = () => setBarHeight(bar.offsetHeight)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(bar)
+    return () => observer.disconnect()
+  }, [open])
   const press = useLongPress(() => setOpen(true), () => {
     const last = windows.find((item) => item.last && !item.active)
     if (last) onSelect(last.id)
@@ -43,11 +55,12 @@ export function TmuxWindowPicker({ windows, onSelect }: TmuxWindowPickerProps) {
   return (
     <>
       <button
+        ref={menuButton}
         type="button"
         aria-label={windowLabel(active) + '. Long press for the last window'}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="relative flex h-9 w-[82px] shrink-0 items-center gap-1 rounded-md border border-accent-muted bg-accent-soft px-1.5 font-mono text-xs text-accent @3xl:hidden"
+        className="relative flex h-(--key-height) w-[82px] shrink-0 items-center gap-1 rounded-md border border-accent-muted bg-accent-soft px-1.5 font-mono text-xs text-accent @3xl:hidden"
         {...press}
       >
         <span className="min-w-0 flex-1">
@@ -62,7 +75,8 @@ export function TmuxWindowPicker({ windows, onSelect }: TmuxWindowPickerProps) {
       {open && (
         // Covers the whole tab, so that a tap outside only closes the menu.
         <div
-          className="absolute inset-0 z-20 flex flex-col justify-end px-1 pt-1 pb-11 @3xl:hidden"
+          className="absolute inset-0 z-20 flex flex-col justify-end px-1 pt-1 @3xl:hidden"
+          style={{ paddingBottom: barHeight + 4 }}
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => setOpen(false)}
         >
@@ -103,7 +117,7 @@ export function TmuxWindowPicker({ windows, onSelect }: TmuxWindowPickerProps) {
             type="button"
             aria-label={windowLabel(item)}
             aria-pressed={item.active}
-            className={'relative h-9 min-w-9 max-w-32 shrink-0 rounded-md border px-1.5 font-mono text-xs ' +
+            className={'relative h-(--key-height) min-w-9 max-w-32 shrink-0 rounded-md border px-1.5 font-mono text-xs ' +
               (item.active ? 'border-accent-muted bg-accent-soft text-accent' : 'border-border bg-elevated text-foreground')}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => { if (!item.active) onSelect(item.id) }}

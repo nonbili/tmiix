@@ -28,7 +28,7 @@ describe('filterCommandItems', () => {
 
 describe('getRootCommandItems', () => {
   it('hides only Android commands on desktop', () => {
-    expect(getRootCommandItems(false)).toEqual(ROOT_COMMAND_ITEMS.filter(({ id }) => id !== 'lock-now'))
+    expect(getRootCommandItems(false)).toEqual(ROOT_COMMAND_ITEMS.filter(({ id }) => !['customize-key-row', 'lock-now'].includes(id)))
   })
 
   it('hides desktop-only commands on Android', () => {
@@ -39,6 +39,7 @@ describe('getRootCommandItems', () => {
     expect(ids).not.toContain('quit-app')
     expect(ids).toContain('about')
     expect(ids).toContain('lock-now')
+    expect(ids).toContain('customize-key-row')
     expect(ids).toContain('change-theme')
   })
 })

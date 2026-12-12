@@ -111,6 +111,10 @@ is enrolled, Tmiix asks for the passphrase again. Turn this off in **SSH keys**.
 The bar below the terminal has keys such as Tab, Enter and the arrows, which work
 without opening the keyboard; scroll it sideways for more. Double-tap **Ctrl** to
 lock it, or long press it to send Ctrl+C. Double-tap **^D** to exit Claude Code.
+Choose **Key row** in the app menu to add or remove keys, drag them into another
+order, or change their height and the gap between them. You can also add
+combinations such as Ctrl+R there, and have the keys wrap into several rows
+instead of scrolling.
 In a tmux tab, the button at the start of the bar lists the windows, and a long
 press on it goes back to the last one.
 Swiping left or right on the terminal switches panes. On a phone-sized screen the
