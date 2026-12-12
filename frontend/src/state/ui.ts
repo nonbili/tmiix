@@ -26,6 +26,7 @@ export const ui$ = observable({
     open: false,
     id: '',
     prompt: '',
+    offerRemember: false,
     error: '',
     submitting: false,
   },
@@ -136,11 +137,12 @@ export function closeShortcuts() {
   ui$.shortcutsOpen.set(false)
 }
 
-export function showAskpassPrompt(id: string, prompt: string) {
+export function showAskpassPrompt(id: string, prompt: string, offerRemember = false) {
   ui$.askpass.set({
     open: true,
     id,
     prompt,
+    offerRemember,
     error: '',
     submitting: false,
   })
@@ -159,6 +161,7 @@ export function closeAskpassPrompt() {
     open: false,
     id: '',
     prompt: '',
+    offerRemember: false,
     error: '',
     submitting: false,
   })

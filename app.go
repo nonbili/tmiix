@@ -53,6 +53,7 @@ type App struct {
 	sshBackendOnce sync.Once
 	sshBackend     remoteTransport
 	autoLock       autoLocker
+	vault          keyVault // nil where unsupported
 	sshCtxMu       sync.Mutex
 	sshCtx         context.Context
 	cancelSSHCtx   context.CancelFunc

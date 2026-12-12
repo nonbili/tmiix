@@ -124,6 +124,7 @@ public class MainActivity extends AppCompatActivity {
         // Initialize the native Go library
         bridge = new WailsBridge(this);
         bridge.initialize();
+        KeyVault.attach(this);
 
         // Set up WebView
         setupWebView();
@@ -957,6 +958,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        KeyVault.detach(this);
         unregisterSystemEventReceivers();
         if (bridge != null) {
             bridge.shutdown();

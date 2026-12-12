@@ -18,7 +18,10 @@ type passphraseRequest struct {
 	reply        chan string
 	cacheInAgent bool
 	hostTrust    bool
+	remember     bool // the answer should go into the key vault
 }
+
+var errPassphraseCancelled = errors.New("SSH passphrase cancelled")
 
 type passphraseRegistry struct {
 	mu      sync.Mutex
@@ -37,16 +40,24 @@ func (r *passphraseRegistry) request(ctx context.Context, owner, prompt string) 
 }
 
 func (r *passphraseRegistry) requestNative(ctx context.Context, owner, path string) (string, error) {
-	req := r.register(owner, "Enter passphrase for key '"+path+"'", false)
+	passphrase, _, err := r.requestKey(ctx, owner, path, false)
+	return passphrase, err
+}
+
+// requestKey also reports whether the user, if offered, chose to remember the
+// passphrase.
+func (r *passphraseRegistry) requestKey(ctx context.Context, owner, path string, offerRemember bool) (string, bool, error) {
+	req := r.addRequest(owner, "Enter passphrase for key '"+path+"'", false, false)
+	emitEvent("ssh:passphrase", map[string]any{"id": req.id, "prompt": req.prompt, "offerRemember": offerRemember})
 	defer r.cancel(req.id)
 	select {
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return "", false, ctx.Err()
 	case val, ok := <-req.reply:
 		if !ok {
-			return "", errors.New("SSH passphrase cancelled")
+			return "", false, errPassphraseCancelled
 		}
-		return val, nil
+		return val, offerRemember && req.remember, nil
 	}
 }
 
@@ -71,6 +82,14 @@ func (r *passphraseRegistry) addRequest(owner, prompt string, cacheInAgent, host
 	r.pending[req.id] = req
 	r.mu.Unlock()
 	return req
+}
+
+func (r *passphraseRegistry) remember(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if req := r.pending[id]; req != nil {
+		req.remember = true
+	}
 }
 
 // resolve delivers value to the waiter and returns the original prompt (if any)
@@ -134,7 +153,10 @@ func (r *passphraseRegistry) cancelAll() {
 
 // Bound methods called by the frontend modal.
 
-func (a *App) SubmitPassphrase(id, value string) {
+func (a *App) SubmitPassphrase(id, value string, remember bool) {
+	if remember {
+		a.passphrases.remember(id)
+	}
 	prompt := a.passphrases.resolve(id, value)
 	if keyPath := parsePassphraseKeyPath(prompt); keyPath != "" {
 		go a.addKeyToAgent(keyPath, value)

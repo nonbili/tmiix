@@ -14,6 +14,7 @@ var errAndroidLocal = errors.New("local terminals are unavailable on Android")
 
 func (a *App) startPlatform() {
 	a.autoLock.now = bootTime
+	a.vault = newKeyVault()
 	// WailsBridge sends these as custom events, which a listener receives in
 	// order. Wails handles each activity lifecycle event in its own goroutine,
 	// so a quick hide and show could arrive reversed.

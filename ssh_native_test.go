@@ -342,7 +342,7 @@ func TestNativeSSHEncryptedIdentityUsesPassphraseRegistry(t *testing.T) {
 				}
 				quietDone <- err
 			}()
-			app.SubmitPassphrase(req.id, passphrase)
+			app.SubmitPassphrase(req.id, passphrase, false)
 			if err := <-done; err != nil {
 				t.Fatal(err)
 			}

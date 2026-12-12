@@ -23,13 +23,15 @@ import (
 const maxSSHKeySize = 1 << 20
 
 type SSHKeyInfo struct {
-	Name         string   `json:"name"`
-	IdentityFile string   `json:"identityFile"`
-	KeyType      string   `json:"keyType"`
-	Fingerprint  string   `json:"fingerprint"`
-	Comment      string   `json:"comment"`
-	Encrypted    bool     `json:"encrypted"`
-	ReferencedBy []string `json:"referencedBy"`
+	Name         string `json:"name"`
+	IdentityFile string `json:"identityFile"`
+	KeyType      string `json:"keyType"`
+	Fingerprint  string `json:"fingerprint"`
+	Comment      string `json:"comment"`
+	Encrypted    bool   `json:"encrypted"`
+	// BiometricUnlock means the passphrase is in the key vault.
+	BiometricUnlock bool     `json:"biometricUnlock"`
+	ReferencedBy    []string `json:"referencedBy"`
 }
 
 var sshKeyNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
@@ -188,6 +190,7 @@ func (a *App) ListSSHKeys() ([]SSHKeyInfo, error) {
 			}
 		}
 		sort.Strings(info.ReferencedBy)
+		info.BiometricUnlock = a.vault != nil && a.vault.has(info.IdentityFile)
 		keys = append(keys, info)
 	}
 	return keys, nil
@@ -299,7 +302,11 @@ func (a *App) CreateSSHKey(name, passphrase string, replace bool) error {
 	if err != nil {
 		return err
 	}
-	return storeSSHKey(dir, name, data, key, "", replace)
+	if err := storeSSHKey(dir, name, data, key, "", replace); err != nil {
+		return err
+	}
+	a.forgetKeyPassphrase(filepath.Join(dir, name))
+	return nil
 }
 
 func (a *App) importSSHKey(ctx context.Context, dir, name string, data []byte, replace bool) error {
@@ -319,7 +326,11 @@ func (a *App) importSSHKey(ctx context.Context, dir, name string, data []byte, r
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return storeSSHKey(dir, name, data, key, comment, replace)
+	if err := storeSSHKey(dir, name, data, key, comment, replace); err != nil {
+		return err
+	}
+	a.forgetKeyPassphrase(filepath.Join(dir, name))
+	return nil
 }
 
 func (a *App) ImportSSHKeyText(name, text string, replace bool) error {
@@ -365,6 +376,7 @@ func (a *App) DeleteSSHKey(name string) error {
 	if err := os.Remove(info.IdentityFile); err != nil {
 		return err
 	}
+	a.forgetKeyPassphrase(info.IdentityFile)
 	a.nativeSSH.mu.Lock()
 	delete(a.nativeSSH.signers, info.IdentityFile)
 	a.nativeSSH.mu.Unlock()

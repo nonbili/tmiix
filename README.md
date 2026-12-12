@@ -102,6 +102,11 @@ Reconnecting asks for the key's passphrase again, so give every key one:
 locking cannot protect an unencrypted key. Change the delay with
 `auto_lock_minutes` in `settings.toml`; 0 disables it.
 
+To unlock with your fingerprint or face instead, select **Use biometrics next
+time** when typing the passphrase. Any face or fingerprint enrolled on the device
+then unlocks the key, but its PIN, pattern or password does not. After a new one
+is enrolled, Tmiix asks for the passphrase again. Turn this off in **SSH keys**.
+
 Android keeps `servers.json` and `settings.toml` under the app's private
 `files/` directory, with private keys and `known_hosts` under `files/ssh/`.
 Debug builds can also be provisioned with `adb shell run-as jp.nonbili.tmiix`.

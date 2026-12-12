@@ -4,6 +4,7 @@ import { Eye, EyeOff, X } from 'lucide-react'
 import { CancelPassphrase, SubmitPassphrase } from '../../../bindings/tmiix/app'
 import { isAndroid } from '../../lib/platform'
 import { EventsOn } from '../../lib/runtime'
+import { showToast } from '../../state/toasts'
 import { closeAskpassPrompt, setAskpassError, setAskpassSubmitting, showAskpassPrompt, ui$ } from '../../state/ui'
 
 function parsePrompt(prompt: string) {
@@ -16,22 +17,30 @@ export function AskpassDialog() {
   const askpass = useValue(ui$.askpass)
   const [passphrase, setPassphrase] = useState('')
   const [reveal, setReveal] = useState(false)
+  const [remember, setRemember] = useState(false)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const parsed = useMemo(() => parsePrompt(askpass.prompt), [askpass.prompt])
 
   useEffect(() => {
-    const offPrompt = EventsOn('ssh:passphrase', (payload: { id?: string; prompt?: string }) => {
-      showAskpassPrompt(payload?.id ?? '', payload?.prompt ?? 'SSH passphrase required')
+    const offPrompt = EventsOn('ssh:passphrase', (payload: { id?: string; prompt?: string; offerRemember?: boolean }) => {
+      showAskpassPrompt(payload?.id ?? '', payload?.prompt ?? 'SSH passphrase required', payload?.offerRemember)
     })
-    return () => offPrompt()
+    const offFailed = EventsOn('ssh:remember-failed', () => {
+      showToast('error', 'Could not set up biometric unlock')
+    })
+    return () => {
+      offPrompt()
+      offFailed()
+    }
   }, [])
 
   useEffect(() => {
-    if (!askpass.open) {
-      setPassphrase('')
-      setReveal(false)
-      return
-    }
+    // Another request can replace the open one. What was typed or ticked for
+    // one key must not apply to the next.
+    setPassphrase('')
+    setReveal(false)
+    setRemember(false)
+    if (!askpass.open) return
     window.setTimeout(() => {
       inputRef.current?.focus()
       inputRef.current?.select()
@@ -69,7 +78,7 @@ export function AskpassDialog() {
     setAskpassSubmitting(true)
     setAskpassError('')
     try {
-      await SubmitPassphrase(id, passphrase)
+      await SubmitPassphrase(id, passphrase, askpass.offerRemember && remember)
       closeAskpassPrompt()
     } catch {
       setAskpassSubmitting(false)
@@ -124,6 +133,23 @@ export function AskpassDialog() {
               {reveal ? <EyeOff size={14} strokeWidth={1.7} /> : <Eye size={14} strokeWidth={1.7} />}
             </button>
           </div>
+          {askpass.offerRemember && (
+            <label className="flex items-start gap-2 px-3 pt-2 text-xs text-foreground-muted">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={remember}
+                onChange={(event) => setRemember(event.target.checked)}
+                disabled={askpass.submitting}
+              />
+              <span>
+                Use biometrics next time
+                <span className="block text-foreground-subtle">
+                  Any face or fingerprint enrolled on this device will unlock this key.
+                </span>
+              </span>
+            </label>
+          )}
           <div className="flex items-center justify-between px-3 py-1.5 text-xs text-foreground-subtle">
             <button
               type="button"
