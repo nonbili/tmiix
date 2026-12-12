@@ -1,5 +1,12 @@
 @import 'tailwindcss';
 
+/* Part of Noto Sans Symbols 2, without characters that are emoji by default.
+ * See public/fonts/OFL.txt. */
+@font-face {
+  font-family: 'Tmiix Symbols';
+  src: url('/fonts/noto-sans-symbols-2-subset.woff2') format('woff2');
+}
+
 /* Token defaults are kept in sync with ui_themes/dark.toml. The runtime
  * applies the active UI theme by overwriting these custom properties on the
  * document root, so these values only show through during the brief window

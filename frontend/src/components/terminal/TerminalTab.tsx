@@ -17,6 +17,7 @@ import { SidebarSectionMenu, type SectionMenuItem } from '../sidebar/SidebarSect
 
 import { isAndroid } from '../../lib/platform'
 import { consumeTerminalModifiers, defaultTerminalModifiers, terminalKeySequence, type TerminalModifiers } from '../../lib/terminalKeys'
+import { symbolFontFallback } from '../../lib/terminalFont'
 import { bindTerminalTouch } from '../../lib/terminalTouch'
 import { AndroidTerminalKeys } from './AndroidTerminalKeys'
 
@@ -466,11 +467,11 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
     window.setTimeout(sync, 50)
 
     let disposed = false
-    void GetSettings()
-      .then((settings) => {
+    void Promise.all([GetSettings(), symbolFontFallback()])
+      .then(([settings, symbols]) => {
         if (disposed) return
         copyOnSelect = settings.copyOnSelect ?? false
-        terminal.options.fontFamily = settings.font?.family || DEFAULT_FONT.family
+        terminal.options.fontFamily = (settings.font?.family || DEFAULT_FONT.family) + symbols
         terminal.options.fontSize = settings.font?.size || DEFAULT_FONT.size
         terminal.options.lineHeight = settings.font?.lineHeight || DEFAULT_FONT.lineHeight
         terminal.options.letterSpacing = settings.font?.letterSpacing ?? DEFAULT_FONT.letterSpacing
