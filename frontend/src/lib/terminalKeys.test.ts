@@ -33,6 +33,11 @@ describe('terminal extra keys', () => {
     expect(terminalKeySequence('Interrupt', { ctrl: 'once', alt: true }, false)).toBe('\x03')
   })
 
+  it('sends Ctrl+D whatever the modifiers', () => {
+    expect(terminalKeySequence('Ctrl+D', defaultTerminalModifiers, false)).toBe('\x04')
+    expect(terminalKeySequence('Ctrl+D', { ctrl: 'locked', alt: true }, false)).toBe('\x04')
+  })
+
   it('supports one-shot and double-tap lock', () => {
     expect(toggleTerminalCtrl('off', false)).toBe('once')
     expect(toggleTerminalCtrl('once', false)).toBe('off')

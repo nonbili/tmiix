@@ -6,10 +6,12 @@ import { useLongPress } from '../../lib/useLongPress'
 import { TmuxWindowPicker } from './TmuxWindowPicker'
 
 // The first six fit on a phone and are enough to answer a prompt without the
-// keyboard. The others are reached by scrolling.
+// keyboard. The others are reached by scrolling. ^D has its own key because
+// Claude Code exits only if the second one follows quickly, which is hard to do
+// with Ctrl and the keyboard.
 const keys = [
   ['Esc', 'Esc'], ['Tab', 'Tab'], ['Up', '↑'], ['Down', '↓'], ['Enter', 'Enter'], ['Ctrl', 'Ctrl'],
-  ['Alt', 'Alt'], ['Left', '←'], ['Right', '→'],
+  ['Ctrl+D', '^D'], ['Alt', 'Alt'], ['Left', '←'], ['Right', '→'],
   ['|', '|'], ['~', '~'], ['/', '/'], ['-', '-'], ['tmux', 'tmux'],
 ]
 

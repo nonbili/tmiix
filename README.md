@@ -110,8 +110,9 @@ is enrolled, Tmiix asks for the passphrase again. Turn this off in **SSH keys**.
 
 The bar below the terminal has keys such as Tab, Enter and the arrows, which work
 without opening the keyboard; scroll it sideways for more. Double-tap **Ctrl** to
-lock it, or long press it to send Ctrl+C. In a tmux tab, the button at the start
-of the bar lists the windows, and a long press on it goes back to the last one.
+lock it, or long press it to send Ctrl+C. Double-tap **^D** to exit Claude Code.
+In a tmux tab, the button at the start of the bar lists the windows, and a long
+press on it goes back to the last one.
 Swiping left or right on the terminal switches panes. On a phone-sized screen the
 active pane is zoomed to fill it; the button at the end of the bar shows all
 panes. tmux shares a zoom between its clients, so Tmiix undoes its own when the

@@ -20,6 +20,7 @@ const arrows: Record<string, string> = { Up: 'A', Down: 'B', Right: 'C', Left: '
 
 export function terminalKeySequence(key: string, modifiers: TerminalModifiers, applicationCursor: boolean): string {
   if (key === 'Interrupt') return '\x03'
+  if (key === 'Ctrl+D') return '\x04'
   const ctrl = modifiers.ctrl !== 'off'
   const { alt } = modifiers
   if (Object.hasOwn(arrows, key)) {
