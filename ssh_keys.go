@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
@@ -301,28 +302,37 @@ func (a *App) CreateSSHKey(name, passphrase string, replace bool) error {
 	return storeSSHKey(dir, name, data, key, "", replace)
 }
 
-func (a *App) importSSHKey(dir, name string, data []byte, replace bool) error {
+func (a *App) importSSHKey(ctx context.Context, dir, name string, data []byte, replace bool) error {
 	if err := validateSSHKeyName(name); err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	key, comment, err := parseImportedSSHKey(data, func() (string, error) {
-		return a.passphrases.requestNative(a.sshContext(), "import-key", name)
+		return a.passphrases.requestNative(ctx, "import-key", name)
 	})
 	if err != nil {
+		return err
+	}
+	// The app may have locked while a file picker or passphrase prompt was open.
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	return storeSSHKey(dir, name, data, key, comment, replace)
 }
 
 func (a *App) ImportSSHKeyText(name, text string, replace bool) error {
+	ctx := a.sshContext()
 	dir, err := a.nativeKeyDirectory()
 	if err != nil {
 		return err
 	}
-	return a.importSSHKey(dir, name, []byte(strings.TrimSpace(text)+"\n"), replace)
+	return a.importSSHKey(ctx, dir, name, []byte(strings.TrimSpace(text)+"\n"), replace)
 }
 
 func (a *App) ImportSSHKeyFile(name string, replace bool) (bool, error) {
+	ctx := a.sshContext()
 	dir, err := a.nativeKeyDirectory()
 	if err != nil {
 		return false, err
@@ -338,7 +348,7 @@ func (a *App) ImportSSHKeyFile(name string, replace bool) (bool, error) {
 	if err := errors.Join(readErr, cleanupPickedSSHKey(path)); err != nil {
 		return false, err
 	}
-	return true, a.importSSHKey(dir, name, data, replace)
+	return true, a.importSSHKey(ctx, dir, name, data, replace)
 }
 
 func (a *App) DeleteSSHKey(name string) error {

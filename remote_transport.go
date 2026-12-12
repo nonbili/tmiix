@@ -13,11 +13,28 @@ type remoteTransport interface {
 	stream(ctx context.Context, server SSHServer, script string, input io.Reader) ([]byte, error)
 }
 
+// sshContext returns a context that locking the app cancels. An operation must
+// take it once at its start, so no part of it can reconnect after a lock.
 func (a *App) sshContext() context.Context {
-	if a.ctx != nil {
-		return a.ctx
+	a.sshCtxMu.Lock()
+	defer a.sshCtxMu.Unlock()
+	if a.sshCtx == nil {
+		parent := a.ctx
+		if parent == nil {
+			parent = context.Background()
+		}
+		a.sshCtx, a.cancelSSHCtx = context.WithCancel(parent)
 	}
-	return context.Background()
+	return a.sshCtx
+}
+
+func (a *App) cancelSSHOperations() {
+	a.sshCtxMu.Lock()
+	defer a.sshCtxMu.Unlock()
+	if a.cancelSSHCtx != nil {
+		a.cancelSSHCtx()
+	}
+	a.sshCtx, a.cancelSSHCtx = nil, nil
 }
 
 func (a *App) remoteTransport() remoteTransport {

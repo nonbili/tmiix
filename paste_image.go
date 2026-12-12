@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -73,6 +74,7 @@ func (a *App) PasteImageData(tabId, dataBase64, ext string) (string, error) {
 }
 
 func (a *App) stagePastedImage(tabId string, raw []byte, ext string) (string, error) {
+	ctx := a.sshContext()
 	log.Printf("[tmiix paste] stagePastedImage start tab=%s ext=%s bytes=%d", tabId, ext, len(raw))
 	a.mu.Lock()
 	s, ok := a.tabs[tabId]
@@ -105,7 +107,7 @@ func (a *App) stagePastedImage(tabId string, raw []byte, ext string) (string, er
 		return "", err
 	}
 	remotePath := "/tmp/" + name
-	if err := a.writeRemotePastedImage(serverName, srv, remotePath, raw); err != nil {
+	if err := a.writeRemotePastedImage(ctx, serverName, srv, remotePath, raw); err != nil {
 		log.Printf("[tmiix paste] remote image staging failed tab=%s server=%s path=%s err=%v", tabId, serverName, remotePath, err)
 		return "", err
 	}
@@ -113,14 +115,14 @@ func (a *App) stagePastedImage(tabId string, raw []byte, ext string) (string, er
 	return remotePath, nil
 }
 
-func (a *App) writeRemotePastedImage(serverName string, srv *SSHServer, remotePath string, raw []byte) error {
-	return a.writeRemoteFile(serverName, srv, remotePath, raw, false)
+func (a *App) writeRemotePastedImage(ctx context.Context, serverName string, srv *SSHServer, remotePath string, raw []byte) error {
+	return a.writeRemoteFile(ctx, serverName, srv, remotePath, raw, false)
 }
 
 // writeRemoteFile stages raw bytes at remotePath on the server by streaming
 // base64 to the remote decoder. With noclobber set the write fails if remotePath
 // already exists.
-func (a *App) writeRemoteFile(serverName string, srv *SSHServer, remotePath string, raw []byte, noclobber bool) error {
+func (a *App) writeRemoteFile(ctx context.Context, serverName string, srv *SSHServer, remotePath string, raw []byte, noclobber bool) error {
 	log.Printf("[tmiix paste] writeRemoteFile start server=%s path=%s bytes=%d noclobber=%t", serverName, remotePath, len(raw), noclobber)
 	script := "umask 077; "
 	if noclobber {
@@ -135,7 +137,7 @@ func (a *App) writeRemoteFile(serverName string, srv *SSHServer, remotePath stri
 			" || { rm -f " + tmp + "; exit 1; }"
 	}
 	input := strings.NewReader(base64.StdEncoding.EncodeToString(raw))
-	out, err := a.remoteTransport().stream(a.sshContext(), *srv, script, input)
+	out, err := a.remoteTransport().stream(ctx, *srv, script, input)
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
 		if msg == "" {

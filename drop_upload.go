@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -70,6 +71,7 @@ func (a *App) PickUploadFiles() ([]string, error) {
 // Without overwrite, files that already exist at the destination are returned
 // in Conflicts so the frontend can confirm and retry them with overwrite set.
 func (a *App) UploadDroppedFiles(tabId, kind, sessionName string, paths []string, overwrite bool) (*DropUploadResult, error) {
+	ctx := a.sshContext()
 	log.Printf("[tmiix drop] UploadDroppedFiles tab=%s kind=%s session=%q files=%d overwrite=%t", tabId, kind, sessionName, len(paths), overwrite)
 	a.mu.Lock()
 	s, ok := a.tabs[tabId]
@@ -93,7 +95,7 @@ func (a *App) UploadDroppedFiles(tabId, kind, sessionName string, paths []string
 		}
 	}
 
-	dir, err := a.resolveDropCwd(sessionName, serverName, srv, pid)
+	dir, err := a.resolveDropCwd(ctx, sessionName, serverName, srv, pid)
 	if err != nil {
 		return nil, err
 	}
@@ -101,6 +103,9 @@ func (a *App) UploadDroppedFiles(tabId, kind, sessionName string, paths []string
 
 	result := &DropUploadResult{Dir: dir, Copied: []string{}, Skipped: []DropSkipped{}, Conflicts: []string{}}
 	for _, src := range paths {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		name := filepath.Base(src)
 		info, err := os.Stat(src)
 		if err != nil {
@@ -132,7 +137,7 @@ func (a *App) UploadDroppedFiles(tabId, kind, sessionName string, paths []string
 				continue
 			}
 			remotePath := strings.TrimSuffix(dir, "/") + "/" + name
-			if err := a.writeRemoteFile(serverName, srv, remotePath, raw, !overwrite); err != nil {
+			if err := a.writeRemoteFile(ctx, serverName, srv, remotePath, raw, !overwrite); err != nil {
 				reason := err.Error()
 				if !overwrite && (strings.Contains(reason, "cannot overwrite") || strings.Contains(reason, "File exists") || strings.Contains(reason, "cannot create")) {
 					result.Conflicts = append(result.Conflicts, name)
@@ -152,14 +157,14 @@ func (a *App) UploadDroppedFiles(tabId, kind, sessionName string, paths []string
 // a tmux session (kind "session" locally, "remote" over ssh) report the active
 // pane's cwd via tmux; plain local shells via /proc; plain remote shells have
 // no observable cwd, so fall back to the remote home directory.
-func (a *App) resolveDropCwd(sessionName, serverName string, srv *SSHServer, pid int) (string, error) {
+func (a *App) resolveDropCwd(ctx context.Context, sessionName, serverName string, srv *SSHServer, pid int) (string, error) {
 	if serverName == "" {
 		return resolveLocalDropCwd(sessionName, pid)
 	}
 
 	if sessionName != "" {
 		command := remoteCommand("tmux", "display-message", "-p", "-t", "="+sessionName+":", "#{pane_current_path}")
-		out, err := a.remoteTransport().run(a.sshContext(), *srv, command, true)
+		out, err := a.remoteTransport().run(ctx, *srv, command, true)
 		if err != nil {
 			return "", fmt.Errorf("remote tmux pane cwd lookup failed: %w", err)
 		}

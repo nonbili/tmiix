@@ -14,7 +14,8 @@ import {
 import type { Tab, TabStatus } from '../types'
 import type { StoredTab } from '../lib/storage'
 import { findServer } from './servers'
-import { markRecentSession, refreshRemoteSessions, refreshSessions } from './sessions'
+import { markRecentSession, refreshRemoteSessions, refreshSessions, sessions$ } from './sessions'
+import { loadServerSessions, sidebar$ } from './sidebar'
 import { remoteKey } from '../lib/session'
 import { ui$ } from './ui'
 
@@ -331,6 +332,8 @@ export async function switchActiveTabRemote(serverName: string, sessionName: str
 
   try {
     await CloseTab(oldId)
+    // Locking the app replaces the tab, and must not be followed by a connection.
+    if (!getTabs().some((tab) => tab.id === newId)) return
     await AttachRemoteSession(newId, serverName, sessionName)
   } catch (error) {
     console.error('remote switch failed', error)
@@ -463,7 +466,7 @@ const MAX_RECONNECT_ATTEMPTS = 5
 // retry budget — distinguishing a one-off blip from a server that's truly gone.
 const STABLE_CONNECTION_MS = 20_000
 
-type ReconnectInfo = { attempts: number; timer?: number; connectedAt?: number }
+type ReconnectInfo = { attempts: number; timer?: number; connectedAt?: number; unlocking?: boolean }
 const reconnects = new Map<string, ReconnectInfo>()
 
 function reconnectBackoffMs(attempt: number) {
@@ -513,8 +516,21 @@ function attemptReconnect(tab: Tab, info: ReconnectInfo) {
         return
       }
     })
-    .catch(() => {
-      if (reconnects.get(tab.id) === info && info.attempts === attempt) scheduleReconnect(tab)
+    .catch((error) => {
+      if (reconnects.get(tab.id) !== info || info.attempts !== attempt) return
+      if (/SSH (passphrase|host trust) cancelled/.test(String(error))) {
+        // Retrying would only show the dismissed prompt again.
+        reconnects.delete(tab.id)
+        tabs$.items.set((current) =>
+          current.map((item) =>
+            item.id === tab.id
+              ? { ...item, status: 'disconnected', reconnectAttempt: undefined, locked: tab.locked }
+              : item,
+          ),
+        )
+        return
+      }
+      scheduleReconnect(tab)
     })
 }
 
@@ -538,10 +554,13 @@ function scheduleReconnect(tab: Tab) {
 export function reconnectTab(id: string) {
   const tab = getTabs().find((item) => item.id === id)
   if (tab?.status !== 'disconnected' || !isReconnectable(tab)) return
+  // An unlock whose retries ran out is still an unlock when tried again.
+  const unlocking = tab.locked || reconnects.get(id)?.unlocking
   cancelReconnect(id)
-  const info = { attempts: 1 }
+  const info = { attempts: 1, unlocking }
   reconnects.set(id, info)
   setTabStatus(id, 'reconnecting', 1)
+  tabs$.items.set((current) => current.map((item) => (item.id === id ? { ...item, locked: false } : item)))
   attemptReconnect(tab, info)
 }
 
@@ -551,6 +570,56 @@ export function handleTabReadyFromBackend(id: string) {
   if (!info || info.timer !== undefined || tab?.status !== 'reconnecting') return
   info.connectedAt = Date.now()
   setTabStatus(id, 'connected')
+  // The server's connection is shared, so its other locked tabs can follow
+  // without another passphrase prompt.
+  for (const other of getTabs()) {
+    if (other.locked && other.serverName === tab.serverName) reconnectTab(other.id)
+  }
+  // Locking also cleared the server's session list. After an ordinary drop,
+  // leave the list alone: the user may have disconnected the server.
+  const { unlocking } = info
+  info.unlocking = false
+  if (
+    unlocking &&
+    tab.serverName &&
+    !(tab.serverName in sessions$.remote.peek()) &&
+    sidebar$.servers.peek()[tab.serverName]?.state !== 'loading'
+  ) {
+    void loadServerSessions(tab.serverName, { prompt: false, silent: true })
+  }
+}
+
+// lockTabs replaces every remote tab with a disconnected one. The new id
+// remounts the terminal, which destroys its screen and scrollback.
+export function lockTabs() {
+  const activeTabId = tabs$.activeTabId.peek()
+  const oldIds: string[] = []
+  let nextActiveId = activeTabId
+  const next = getTabs().map((tab): Tab => {
+    if (!tab.serverName || !isReconnectable(tab)) return tab
+    const id =
+      tab.kind === 'remote'
+        ? nextSessionTabId('remote', tab.serverName, tab.sessionName ?? '')
+        : nextSessionTabId('shell', 'remote', tab.serverName)
+    oldIds.push(tab.id)
+    if (tab.id === activeTabId) nextActiveId = id
+    return {
+      id,
+      kind: tab.kind,
+      // A program in the terminal may have set the old label.
+      label: `${tab.serverName}:${tab.sessionName ?? 'shell'}`,
+      sessionName: tab.sessionName,
+      serverName: tab.serverName,
+      color: tab.color,
+      status: 'disconnected',
+      locked: true,
+    }
+  })
+  for (const id of oldIds) cancelReconnect(id)
+  tabs$.items.set(next)
+  tabs$.activeTabId.set(nextActiveId)
+  // The backend has closed these already, unless one was reopened meanwhile.
+  for (const id of oldIds) void CloseTab(id).catch(() => {})
 }
 
 function removeTabFromList(id: string) {

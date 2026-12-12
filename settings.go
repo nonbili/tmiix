@@ -18,13 +18,14 @@ var defaultSettingsTOML []byte
 // Only fields users set are written back; unset keys fall back to defaults
 // embedded in the binary.
 type Settings struct {
-	SSHBackend   string            `toml:"ssh_backend" json:"-"`
-	Theme        string            `toml:"theme" json:"theme"`
-	UITheme      string            `toml:"ui_theme" json:"uiTheme"`
-	SnippetsPath string            `toml:"snippets_path" json:"snippetsPath"`
-	CopyOnSelect bool              `toml:"copy_on_select" json:"copyOnSelect"`
-	Font         FontSettings      `toml:"font" json:"font"`
-	Keybindings  map[string]string `toml:"keybindings" json:"keybindings"`
+	SSHBackend      string            `toml:"ssh_backend" json:"-"`
+	Theme           string            `toml:"theme" json:"theme"`
+	UITheme         string            `toml:"ui_theme" json:"uiTheme"`
+	SnippetsPath    string            `toml:"snippets_path" json:"snippetsPath"`
+	CopyOnSelect    bool              `toml:"copy_on_select" json:"copyOnSelect"`
+	AutoLockMinutes int               `toml:"auto_lock_minutes" json:"autoLockMinutes"`
+	Font            FontSettings      `toml:"font" json:"font"`
+	Keybindings     map[string]string `toml:"keybindings" json:"keybindings"`
 }
 
 type FontSettings struct {
@@ -100,6 +101,14 @@ func effectiveSettings() (Settings, error) {
 	}
 	if meta != nil && meta.IsDefined("copy_on_select") {
 		merged.CopyOnSelect = user.CopyOnSelect
+	}
+	if meta != nil && meta.IsDefined("auto_lock_minutes") {
+		const maxMinutes = 365 * 24 * 60
+		if user.AutoLockMinutes >= 0 && user.AutoLockMinutes <= maxMinutes {
+			merged.AutoLockMinutes = user.AutoLockMinutes
+		} else {
+			log.Printf("settings: ignoring invalid auto_lock_minutes %d", user.AutoLockMinutes)
+		}
 	}
 	if user.Font.Family != "" {
 		merged.Font.Family = user.Font.Family

@@ -7,6 +7,7 @@ export type CommandItemSpec = {
   aliases: string[]
   shortcut?: KeybindingAction
   desktopOnly?: boolean
+  androidOnly?: boolean
 }
 
 export const ROOT_COMMAND_ITEMS: CommandItemSpec[] = [
@@ -103,6 +104,13 @@ export const ROOT_COMMAND_ITEMS: CommandItemSpec[] = [
     desktopOnly: true,
   },
   {
+    id: 'lock-now',
+    label: 'Lock now',
+    detail: 'Forget unlocked SSH keys and close connections',
+    aliases: ['lock', 'disconnect', 'security'],
+    androidOnly: true,
+  },
+  {
     id: 'about',
     label: 'About tmiix',
     detail: 'Show app info',
@@ -118,7 +126,7 @@ export const ROOT_COMMAND_ITEMS: CommandItemSpec[] = [
 ]
 
 export function getRootCommandItems(android: boolean): CommandItemSpec[] {
-  return android ? ROOT_COMMAND_ITEMS.filter((item) => !item.desktopOnly) : ROOT_COMMAND_ITEMS
+  return ROOT_COMMAND_ITEMS.filter((item) => !(android ? item.desktopOnly : item.androidOnly))
 }
 
 export function filterCommandItems<T extends { label: string; detail: string; aliases: string[] }>(

@@ -46,6 +46,8 @@ export const ui$ = observable({
     connectMode: false,
   },
   aboutOpen: false,
+  // Hides the app until the lock state is known after returning to it.
+  covered: false,
   shortcutsOpen: false,
   confirm: {
     open: false,

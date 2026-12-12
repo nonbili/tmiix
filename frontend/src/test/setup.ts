@@ -13,6 +13,8 @@ import { mock } from 'bun:test'
 // That directory is build-generated and gitignored, so mock it here rather
 // than depending on it existing on disk.
 mock.module('../../bindings/tmiix/app', () => ({
+  AddSSHServer: mock(async () => {}),
+  RemoveSSHServer: mock(async () => {}),
   AttachRemoteSession: mock(async () => {}),
   AttachSession: mock(async () => {}),
   CloseTab: mock(async () => {}),

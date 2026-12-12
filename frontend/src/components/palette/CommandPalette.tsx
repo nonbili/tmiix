@@ -36,6 +36,7 @@ import { sessionMatchRank } from '../../lib/search'
 import { OpenSnippetsDir } from '../../../bindings/tmiix/app'
 import { runSnippet, snippets$ } from '../../state/snippets'
 import { isAndroid } from '../../lib/platform'
+import { lockNow } from '../../state/lock'
 import { getRootCommandItems, filterCommandItems, type CommandItemSpec } from './commandItems'
 import { FooterHint } from './FooterHint'
 
@@ -104,6 +105,10 @@ const ROOT_RUNNERS: Record<string, () => void | Promise<void>> = {
   'connect-new-server': () => {
     closeCommandPalette()
     openRemotePalette(false)
+  },
+  'lock-now': () => {
+    closeCommandPalette()
+    void lockNow()
   },
   about: () => {
     closeCommandPalette()

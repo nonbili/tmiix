@@ -24,6 +24,10 @@ snippets_path = ""
 # needing the terminal.copy keybinding. Set to false to only copy explicitly.
 copy_on_select = true
 
+# Android only. Lock after this many minutes in the background: forget unlocked
+# SSH keys, close connections and clear terminals. Set to 0 to disable.
+auto_lock_minutes = 5
+
 # Desktop SSH backend. Set to "native" to use in-process SSH, then restart.
 ssh_backend = "openssh"
 

@@ -51,3 +51,24 @@ size = 15
 		t.Fatalf("expected disabled keybinding, got %q", settings.Keybindings["tab.select.9"])
 	}
 }
+
+func TestAutoLockMinutesSetting(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	path, err := settingsConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for value, want := range map[string]int{"0": 0, "10": 10, "-1": 5, "9223372036854775807": 5} {
+		if err := os.WriteFile(path, []byte("auto_lock_minutes = "+value+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		settings, err := effectiveSettings()
+		if err != nil || settings.AutoLockMinutes != want {
+			t.Errorf("auto_lock_minutes = %s: got %d, error %v, want %d", value, settings.AutoLockMinutes, err, want)
+		}
+	}
+}

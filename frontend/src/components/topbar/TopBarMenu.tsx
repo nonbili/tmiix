@@ -1,13 +1,14 @@
 import { useValue } from '@legendapp/state/react'
 import { sshKeys$ } from '../../state/sshKeys'
 import { useEffect, useRef, useState } from 'react'
-import { FileSliders, Info, Keyboard, KeyRound, Menu, Palette, Plus, Power, RefreshCw, Shield } from 'lucide-react'
+import { FileSliders, Info, Keyboard, KeyRound, Lock, Menu, Palette, Plus, Power, RefreshCw, Shield } from 'lucide-react'
 import { Quit } from '../../lib/runtime'
 import { OpenSettingsFile } from '../../../bindings/tmiix/app'
 import { openAbout, openCommandPalette, openRemotePalette, openShortcuts } from '../../state/ui'
 import { showToast } from '../../state/toasts'
 import { reloadSettings } from '../../lib/reloadSettings'
 import { isAndroid } from '../../lib/platform'
+import { lockNow } from '../../state/lock'
 import { IconButton } from '../button/IconButton'
 
 interface MenuItemProps {
@@ -110,6 +111,12 @@ export function TopBarMenu() {
                 sshKeys$.knownHostsOpen.set(true)
               }} />
             </>
+          )}
+          {android && (
+            <MenuItem icon={<Lock size={13} />} label="Lock now" onClick={() => {
+              close()
+              void lockNow()
+            }} />
           )}
           <div className="mx-1 my-1 border-t border-border/60" />
           {!android && (

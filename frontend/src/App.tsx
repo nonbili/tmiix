@@ -1,4 +1,5 @@
 import { isAndroid } from './lib/platform'
+import { AppAutoLock } from './components/app/AppAutoLock'
 import { AppBootstrap } from './components/app/AppBootstrap'
 import { AppFileDrop } from './components/app/AppFileDrop'
 import { AppHotkeys } from './components/app/AppHotkeys'
@@ -45,6 +46,7 @@ function App() {
       {!isAndroid() && <ShortcutsDialog />}
       <RunbookDialog />
       <Toaster />
+      {isAndroid() && <AppAutoLock />}
     </div>
   )
 }

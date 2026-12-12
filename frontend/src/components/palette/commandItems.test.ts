@@ -27,8 +27,8 @@ describe('filterCommandItems', () => {
 })
 
 describe('getRootCommandItems', () => {
-  it('returns all root commands on desktop', () => {
-    expect(getRootCommandItems(false)).toEqual(ROOT_COMMAND_ITEMS)
+  it('hides only Android commands on desktop', () => {
+    expect(getRootCommandItems(false)).toEqual(ROOT_COMMAND_ITEMS.filter(({ id }) => id !== 'lock-now'))
   })
 
   it('hides desktop-only commands on Android', () => {
@@ -38,6 +38,7 @@ describe('getRootCommandItems', () => {
     expect(ids).not.toContain('reload-settings')
     expect(ids).not.toContain('quit-app')
     expect(ids).toContain('about')
+    expect(ids).toContain('lock-now')
     expect(ids).toContain('change-theme')
   })
 })

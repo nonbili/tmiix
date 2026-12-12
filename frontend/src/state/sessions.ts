@@ -21,9 +21,24 @@ export async function refreshSessions() {
   }
 }
 
+let remoteEpoch = 0
+
+// Changes whenever all remote sessions are cleared. A request that started in
+// an earlier epoch must not store its result.
+export function remoteSessionsEpoch() {
+  return remoteEpoch
+}
+
+export function clearAllRemoteSessions() {
+  remoteEpoch += 1
+  sessions$.remote.set({})
+}
+
 export async function refreshRemoteSessions(serverName: string, options: { prompt?: boolean } = {}) {
+  const epoch = remoteEpoch
   const list =
     options.prompt === false ? await ListRemoteSessionsQuiet(serverName) : await ListRemoteSessions(serverName)
+  if (epoch !== remoteEpoch) throw new Error('Session list is out of date')
   sessions$.remote.set((current) => ({ ...current, [serverName]: list }))
   return list
 }

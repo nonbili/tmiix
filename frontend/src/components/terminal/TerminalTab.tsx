@@ -689,9 +689,11 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
       ) : disconnected ? (
         <div className="absolute inset-0 flex items-center justify-center bg-background/70 backdrop-blur-[2px]">
           <div className="flex flex-col items-center gap-3 rounded-lg border border-border bg-surface/95 px-6 py-5 text-center shadow-lg">
-            <div className="text-sm text-foreground-strong">Connection lost</div>
+            <div className="text-sm text-foreground-strong">{tab.locked ? 'Locked' : 'Connection lost'}</div>
             <div className="text-xs text-foreground-muted max-w-[240px]">
-              Couldn't reconnect to {tab.serverName ?? 'the server'}.
+              {tab.locked
+                ? `Unlock your SSH key to reconnect to ${tab.serverName}.`
+                : `Couldn't reconnect to ${tab.serverName ?? 'the server'}.`}
             </div>
             <button
               className="mt-1 inline-flex items-center justify-center rounded-[6px] border border-accent-muted/60 bg-accent-soft px-3 py-1.5 text-xs text-foreground-strong hover:bg-accent-soft/80 transition-colors"
@@ -699,7 +701,7 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
               onClick={() => reconnectTab(tabId)}
               type="button"
             >
-              Reconnect
+              {tab.locked ? 'Unlock' : 'Reconnect'}
             </button>
           </div>
         </div>

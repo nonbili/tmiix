@@ -141,6 +141,24 @@ func (t *nativeTransport) forgetHost(token string) {
 	}
 }
 
+// lock forgets decrypted keys and drops every connection, but unlike close
+// leaves the transport usable.
+func (t *nativeTransport) lock() {
+	t.mu.Lock()
+	clients := t.clients
+	if clients != nil {
+		t.clients = make(map[SSHServer]*ssh.Client)
+	}
+	t.signers = nil
+	for _, attempt := range t.connecting {
+		attempt.cancel()
+	}
+	t.mu.Unlock()
+	for _, client := range clients {
+		_ = client.Close()
+	}
+}
+
 func (t *nativeTransport) close() {
 	t.mu.Lock()
 	t.closed = true
@@ -312,7 +330,9 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 				signer, err = ssh.ParsePrivateKeyWithPassphrase(data, []byte(passphrase))
 				if err == nil {
 					t.mu.Lock()
-					if !t.closed {
+					// lock cancels ctx while holding mu, so a key decrypted by an
+					// interrupted attempt is never cached.
+					if !t.closed && ctx.Err() == nil {
 						if t.signers == nil {
 							t.signers = make(map[string]cachedSSHSigner)
 						}

@@ -95,6 +95,13 @@ rejects changed keys. After verifying a legitimate rekey with the server
 owner, remove the saved key in **Known hosts** and reconnect to review the
 new fingerprint. Encrypted identities use the app's passphrase dialog.
 
+On Android, Tmiix locks after 5 minutes in the background, or when you choose
+**Lock now** in the app menu. Locking forgets unlocked keys, closes connections
+and clears terminals. Remote tmux sessions keep running, but plain shells end.
+Reconnecting asks for the key's passphrase again, so give every key one:
+locking cannot protect an unencrypted key. Change the delay with
+`auto_lock_minutes` in `settings.toml`; 0 disables it.
+
 Android keeps `servers.json` and `settings.toml` under the app's private
 `files/` directory, with private keys and `known_hosts` under `files/ssh/`.
 Debug builds can also be provisioned with `adb shell run-as jp.nonbili.tmiix`.

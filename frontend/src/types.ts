@@ -14,4 +14,6 @@ export interface Tab {
   status?: TabStatus
   // 1-based attempt counter while status === 'reconnecting'.
   reconnectAttempt?: number
+  // Disconnected by locking the app rather than by a dropped connection.
+  locked?: boolean
 }

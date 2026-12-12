@@ -32,6 +32,7 @@ import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.PowerManager;
 import android.os.StatFs;
 import android.os.VibrationEffect;
@@ -85,6 +86,9 @@ public class WailsBridge {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile WebView webView;
     private volatile boolean initialized = false;
+    // Started activities. When one replaces another, the old one can stop after
+    // the new one starts; Go must not take that for the app being hidden.
+    private static int startedCount = 0;
     private SharedPreferences cachedSecurePrefs;
     private boolean securePrefsResolved = false;
 
@@ -193,6 +197,7 @@ public class WailsBridge {
 
     public void onStart() {
         if (initialized) nativeOnStart();
+        if (++startedCount == 1) emitEvent("android:visibility", "{\"visible\":true}");
         resumeFeaturesForForeground();
     }
 
@@ -206,6 +211,10 @@ public class WailsBridge {
 
     public void onStop() {
         if (initialized) nativeOnStop();
+        if (--startedCount == 0) {
+            emitEvent("android:visibility",
+                    "{\"visible\":false,\"at\":" + SystemClock.elapsedRealtime() + "}");
+        }
         pauseFeaturesForBackground();
     }
 

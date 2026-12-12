@@ -4,7 +4,7 @@ import * as main from '../../bindings/tmiix/models'
 import { parseSSHCommand } from '../lib/ssh'
 import { TAB_COLORS } from '../lib/session'
 import { refreshServers, servers$ } from './servers'
-import { clearRemoteSessions, refreshRemoteSessions } from './sessions'
+import { clearRemoteSessions, refreshRemoteSessions, remoteSessionsEpoch } from './sessions'
 import { showToast } from './toasts'
 import { requestConfirm, ui$ } from './ui'
 import { sshHostMismatchMessage } from '../lib/sshErrors'
@@ -41,6 +41,7 @@ function deleteServer(name: string) {
 export async function loadServerSessions(name: string, options: { prompt?: boolean; silent?: boolean } = {}) {
   const previous = sidebar$.servers[name].get()
   const previousState = previous?.state
+  const epoch = remoteSessionsEpoch()
   patchServer(name, { state: 'loading', expanded: options.silent ? (previous?.expanded ?? false) : true })
   try {
     await refreshRemoteSessions(name, { prompt: options.prompt })
@@ -49,6 +50,8 @@ export async function loadServerSessions(name: string, options: { prompt?: boole
       showToast('success', `Connected to ${name}`)
     }
   } catch (e) {
+    // The app was locked meanwhile, which reset the sidebar.
+    if (epoch !== remoteSessionsEpoch()) return
     if (options.silent) {
       // A quiet boot probe (BatchMode) couldn't authenticate without
       // prompting. Leave the server idle rather than surfacing an error —

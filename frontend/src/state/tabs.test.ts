@@ -6,6 +6,7 @@ import {
   getTabs,
   handleTabClosedFromBackend,
   handleTabReadyFromBackend,
+  lockTabs,
   openLocalShell,
   openRemoteShell,
   openTmuxHere,
@@ -13,6 +14,8 @@ import {
   tabs$,
   updateTabLabel,
 } from './tabs'
+import { clearAllRemoteSessions, refreshRemoteSessions, sessions$ } from './sessions'
+import { sidebar$ } from './sidebar'
 
 const detectTabSession = DetectTabSession as unknown as ReturnType<typeof import('bun:test').mock>
 const attachRemoteSession = AttachRemoteSession as unknown as ReturnType<typeof import('bun:test').mock>
@@ -163,5 +166,97 @@ describe('manual reconnect', () => {
     handleTabReadyFromBackend('remote-1')
     expect(getTabs()[0].status).toBe('connected')
     expect(getTabs()[0].reconnectAttempt).toBeUndefined()
+  })
+})
+
+describe('locking', () => {
+  const remoteTab = (id: string, sessionName: string) => ({
+    id,
+    kind: 'remote' as const,
+    label: 'secret title',
+    serverName: 'box',
+    sessionName,
+  })
+
+  it('replaces remote tabs and reconnects them all after one unlock', async () => {
+    sessions$.remote.set({})
+    tabs$.items.set([remoteTab('a', 'work'), remoteTab('b', 'play')])
+    tabs$.activeTabId.set('b')
+
+    lockTabs()
+
+    const [work, play] = getTabs()
+    expect([work.id, play.id]).not.toContain('a')
+    expect([work.id, play.id]).not.toContain('b')
+    expect(tabs$.activeTabId.peek()).toBe(play.id)
+    expect(play).toMatchObject({ label: 'box:play', status: 'disconnected', locked: true })
+    await flush()
+    expect(attachRemoteSession).not.toHaveBeenCalled()
+
+    reconnectTab(play.id)
+    await flush()
+    expect(attachRemoteSession).toHaveBeenCalledTimes(1)
+    handleTabReadyFromBackend(play.id)
+    await flush()
+    expect(attachRemoteSession).toHaveBeenCalledWith(work.id, 'box', 'work')
+    expect(sessions$.remote.peek()).toHaveProperty('box')
+    expect(sidebar$.servers.box.state.peek()).toBe('loaded')
+  })
+
+  it('restores the session list when an unlock succeeds after running out of retries', async () => {
+    clearAllRemoteSessions()
+    sidebar$.servers.set({})
+    tabs$.items.set([remoteTab('a', 'work')])
+    lockTabs()
+    const { id } = getTabs()[0]
+    attachRemoteSession.mockImplementation(async () => {
+      throw new Error('server unreachable')
+    })
+    reconnectTab(id)
+    for (let i = 0; i < 5; i++) await flush()
+    expect(getTabs()[0].status).toBe('disconnected')
+
+    attachRemoteSession.mockImplementation(async () => {})
+    reconnectTab(id)
+    await flush()
+    handleTabReadyFromBackend(id)
+    await flush()
+
+    expect(sessions$.remote.peek()).toHaveProperty('box')
+  })
+
+  it('leaves a disconnected server alone after an ordinary reconnect', async () => {
+    sessions$.remote.set({})
+    tabs$.items.set([{ ...remoteTab('a', 'work'), status: 'disconnected' as const }])
+
+    reconnectTab('a')
+    await flush()
+    handleTabReadyFromBackend('a')
+    await flush()
+
+    expect(getTabs()[0].status).toBe('connected')
+    expect(sessions$.remote.peek()).not.toHaveProperty('box')
+  })
+
+  it('drops a session list that was requested before the lock', async () => {
+    const request = refreshRemoteSessions('box')
+    clearAllRemoteSessions()
+
+    await expect(request).rejects.toThrow()
+    expect(sessions$.remote.peek()).toEqual({})
+  })
+
+  it('does not prompt again after the passphrase is cancelled', async () => {
+    tabs$.items.set([remoteTab('a', 'work')])
+    lockTabs()
+    attachRemoteSession.mockImplementation(async () => {
+      throw new Error('connect SSH to box:22: SSH passphrase cancelled')
+    })
+
+    reconnectTab(getTabs()[0].id)
+    await flush()
+
+    expect(attachRemoteSession).toHaveBeenCalledTimes(1)
+    expect(getTabs()[0]).toMatchObject({ status: 'disconnected', locked: true })
   })
 })

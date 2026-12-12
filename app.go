@@ -52,6 +52,10 @@ type App struct {
 	nativeSSH      nativeTransport
 	sshBackendOnce sync.Once
 	sshBackend     remoteTransport
+	autoLock       autoLocker
+	sshCtxMu       sync.Mutex
+	sshCtx         context.Context
+	cancelSSHCtx   context.CancelFunc
 	// lastUploadDir is where the upload file picker last selected from, so
 	// repeated uploads reopen in the same place. In-memory only.
 	lastUploadDir string

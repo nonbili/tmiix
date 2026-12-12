@@ -38,9 +38,14 @@ export function SSHKeyManager() {
     setError('')
   }
 
+  // Locking the app also closes the manager. Never keep a typed key or
+  // passphrase around.
+  useEffect(() => {
+    if (!open) choose(null)
+  }, [open])
+
   const close = () => {
     if (busy) return
-    choose(null)
     sshKeys$.managerOpen.set(false)
   }
 
