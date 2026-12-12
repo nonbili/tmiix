@@ -1,3 +1,4 @@
+import { errorMessage } from '../../lib/errors'
 import { useEffect, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { ListKnownSSHHosts, RemoveKnownSSHHost } from '../../../bindings/tmiix/app'
@@ -16,7 +17,7 @@ export function SSHKnownHosts() {
     if (!open) return
     setHosts([])
     setError('')
-    void ListKnownSSHHosts().then(setHosts).catch((err) => setError(String(err)))
+    void ListKnownSSHHosts().then(setHosts).catch((err) => setError(errorMessage(err)))
   }, [open])
 
   const close = () => { if (!busy) sshKeys$.knownHostsOpen.set(false) }
@@ -34,7 +35,7 @@ export function SSHKnownHosts() {
       await RemoveKnownSSHHost(host.token)
       setHosts(await ListKnownSSHHosts())
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(errorMessage(err))
     } finally {
       setBusy(false)
     }

@@ -1,3 +1,4 @@
+import { errorMessage } from '../../lib/errors'
 import { sshKeys$ } from '../../state/sshKeys'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as main from '../../../bindings/tmiix/models'
@@ -78,7 +79,7 @@ export function RemoteServerPalette({
       await action()
       onClose()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(errorMessage(err))
     } finally {
       setSubmitting(false)
     }

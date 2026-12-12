@@ -1,3 +1,4 @@
+import { errorMessage } from '../lib/errors'
 import { observable } from '@legendapp/state'
 import { AddSSHServer, RemoveSSHServer } from '../../bindings/tmiix/app'
 import * as main from '../../bindings/tmiix/models'
@@ -59,7 +60,7 @@ export async function loadServerSessions(name: string, options: { prompt?: boole
       sidebar$.servers[name].set({ state: 'idle', expanded: previous?.expanded ?? false })
       return
     }
-    const message = (e as Error)?.message ?? String(e)
+    const message = errorMessage(e)
     const mismatch = sshHostMismatchMessage(message)
     sidebar$.servers[name].set({ state: 'error', error: mismatch ?? message, expanded: true })
     if (mismatch) ui$.sidebarCollapsed.set(false)

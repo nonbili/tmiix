@@ -67,6 +67,9 @@ func startNativeSSHFixture(t *testing.T, passphrase string) nativeSSHFixture {
 
 	config := &ssh.ServerConfig{
 		PublicKeyCallback: func(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			if conn, ok := meta.(io.Closer); ok && meta.User() == "drop" {
+				_ = conn.Close()
+			}
 			if meta.User() != "test-user" || !bytes.Equal(key.Marshal(), userSigner.PublicKey().Marshal()) {
 				return nil, fmt.Errorf("unauthorized key or user")
 			}
@@ -286,7 +289,7 @@ func TestNativeSSHEncryptedIdentityUsesPassphraseRegistry(t *testing.T) {
 	f := startNativeSSHFixture(t, passphrase)
 	keyPath := expandHome("~/.ssh/id_ed25519")
 	app := NewApp()
-	transport := &nativeTransport{prompt: app.passphrases.requestNative}
+	transport := &nativeTransport{prompt: app.unlockSSHKey}
 	t.Cleanup(transport.close)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

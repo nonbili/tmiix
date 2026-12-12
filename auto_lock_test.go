@@ -59,9 +59,9 @@ func TestLockForgetsKeysAndConnections(t *testing.T) {
 	app := NewApp()
 	defer app.nativeSSH.close()
 	prompts := 0
-	app.nativeSSH.prompt = func(context.Context, string, string) (string, error) {
+	app.nativeSSH.prompt = func(_ context.Context, _, _ string, open func(string) error) error {
 		prompts++
-		return passphrase, nil
+		return open(passphrase)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -90,9 +90,9 @@ func TestLockDiscardsKeyUnlockedByInterruptedAttempt(t *testing.T) {
 	fixture := startNativeSSHFixture(t, passphrase)
 	app := NewApp()
 	defer app.nativeSSH.close()
-	app.nativeSSH.prompt = func(context.Context, string, string) (string, error) {
+	app.nativeSSH.prompt = func(_ context.Context, _, _ string, open func(string) error) error {
 		app.LockNow()
-		return passphrase, nil
+		return open(passphrase)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -111,9 +111,9 @@ func TestUIRestartClosesTabsButKeepsConnection(t *testing.T) {
 	app := NewApp()
 	defer app.nativeSSH.close()
 	prompts := 0
-	app.nativeSSH.prompt = func(context.Context, string, string) (string, error) {
+	app.nativeSSH.prompt = func(_ context.Context, _, _ string, open func(string) error) error {
 		prompts++
-		return passphrase, nil
+		return open(passphrase)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

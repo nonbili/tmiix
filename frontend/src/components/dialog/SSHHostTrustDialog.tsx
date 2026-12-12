@@ -1,3 +1,4 @@
+import { errorMessage } from '../../lib/errors'
 import { useValue } from '@legendapp/state/react'
 import { useEffect, useRef, useState } from 'react'
 import { ResolveSSHHostTrust } from '../../../bindings/tmiix/app'
@@ -36,7 +37,7 @@ export function SSHHostTrustDialog() {
     try {
       await ResolveSSHHostTrust(request.id, trust)
     } catch (err) {
-      setError(String(err))
+      setError(errorMessage(err))
     }
   }
 

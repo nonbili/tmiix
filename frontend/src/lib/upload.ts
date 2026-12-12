@@ -1,3 +1,4 @@
+import { errorMessage } from './errors'
 import { PickUploadFiles, UploadDroppedFiles } from '../../bindings/tmiix/app'
 import { dismissToast, showToast } from '../state/toasts'
 import { requestConfirm } from '../state/ui'
@@ -60,7 +61,7 @@ export async function uploadFilesToTab(tab: Tab, paths: string[]) {
     const retry = paths.filter((p) => conflicts.includes(basename(p)))
     await runUpload(tab, retry, true)
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = errorMessage(error)
     showToast('error', `File upload failed: ${message}`)
   } finally {
     inFlight = false
@@ -72,7 +73,7 @@ export async function pickAndUploadFiles(tab: Tab) {
   try {
     paths = await PickUploadFiles()
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
+    const message = errorMessage(error)
     showToast('error', `File picker failed: ${message}`)
     return
   }

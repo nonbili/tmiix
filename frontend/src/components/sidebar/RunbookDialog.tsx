@@ -1,3 +1,4 @@
+import { errorMessage } from '../../lib/errors'
 import { useValue } from '@legendapp/state/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isAndroid } from '../../lib/platform'
@@ -56,7 +57,7 @@ export function RunbookDialog() {
     try {
       await saveRunbookDialog()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(errorMessage(err))
       setSubmitting(false)
     }
   }

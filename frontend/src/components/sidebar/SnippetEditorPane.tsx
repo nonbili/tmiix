@@ -1,3 +1,4 @@
+import { errorMessage } from '../../lib/errors'
 import { useValue } from '@legendapp/state/react'
 import { ArrowLeft, Play } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
@@ -62,7 +63,7 @@ export function SnippetEditorPane() {
     try {
       await saveSnippetEditor()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(errorMessage(err))
     } finally {
       setSaving(false)
     }
@@ -75,7 +76,7 @@ export function SnippetEditorPane() {
     try {
       await runSnippetEditorDraft()
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(errorMessage(err))
     } finally {
       setRunning(false)
     }

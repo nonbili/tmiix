@@ -1,3 +1,4 @@
+import { errorMessage } from '../../lib/errors'
 import { useValue } from '@legendapp/state/react'
 import { sshKeys$ } from '../../state/sshKeys'
 import { useEffect, useRef, useState } from 'react'
@@ -135,7 +136,7 @@ export function TopBarMenu() {
                 onClick={() => {
                   close()
                   OpenSettingsFile().catch((err) => {
-                    const message = err instanceof Error ? err.message : String(err)
+                    const message = errorMessage(err)
                     showToast('error', `Failed to open settings: ${message}`)
                   })
                 }}
@@ -148,7 +149,7 @@ export function TopBarMenu() {
                   reloadSettings()
                     .then(() => showToast('success', 'Settings reloaded'))
                     .catch((err) => {
-                      const message = err instanceof Error ? err.message : String(err)
+                      const message = errorMessage(err)
                       showToast('error', `Failed to reload settings: ${message}`)
                     })
                 }}

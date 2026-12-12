@@ -155,6 +155,51 @@ func readSSHKeyInfo(dir, name string) (SSHKeyInfo, ssh.PublicKey, error) {
 	return info, key, nil
 }
 
+// sshKeyNames lists the private keys in dir.
+func sshKeyNames(dir string) []string {
+	entries, _ := os.ReadDir(dir)
+	var names []string
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() || validateSSHKeyName(entry.Name()) != nil {
+			continue
+		}
+		if _, _, err := readSSHKeyInfo(dir, entry.Name()); err == nil {
+			names = append(names, entry.Name())
+		}
+	}
+	return names
+}
+
+func isSSHPrivateKey(data []byte) bool {
+	_, err := ssh.ParsePrivateKey(data)
+	var encrypted *ssh.PassphraseMissingError
+	return err == nil || errors.As(err, &encrypted)
+}
+
+// defaultSSHKeyNames are tried in this order when a server has no key selected.
+var defaultSSHKeyNames = []string{"id_ed25519", "id_ecdsa", "id_rsa", "id_mldsa44_ed25519"}
+
+// onlyDefaultSSHKey returns the key that servers without a selected key depend
+// on: the only one with a default name or, if there is none, the only key. It
+// returns "" if there are several to choose from.
+func onlyDefaultSSHKey(dir string) string {
+	var found []string
+	for _, name := range defaultSSHKeyNames {
+		// Readable keys only, as in SSH keys. This follows links, which users
+		// of the desktop app may have.
+		if data, err := readSSHKeyFile(filepath.Join(dir, name)); err == nil && isSSHPrivateKey(data) {
+			found = append(found, name)
+		}
+	}
+	if len(found) == 0 {
+		found = sshKeyNames(dir)
+	}
+	if len(found) != 1 {
+		return ""
+	}
+	return filepath.Join(dir, found[0])
+}
+
 func (a *App) ListSSHKeys() ([]SSHKeyInfo, error) {
 	dir, err := a.nativeKeyDirectory()
 	if err != nil {
@@ -176,6 +221,7 @@ func (a *App) ListSSHKeys() ([]SSHKeyInfo, error) {
 	}
 	configServers, _ := a.ListSSHConfigHosts()
 	servers = append(servers, configServers...)
+	defaultKey := onlyDefaultSSHKey(dir)
 	for _, entry := range entries {
 		if !entry.Type().IsRegular() || validateSSHKeyName(entry.Name()) != nil {
 			continue
@@ -185,7 +231,11 @@ func (a *App) ListSSHKeys() ([]SSHKeyInfo, error) {
 			continue
 		}
 		for _, server := range servers {
-			if server.IdentityFile != "" && filepath.Clean(identityPath(server.IdentityFile, dir)) == info.IdentityFile {
+			path := defaultKey
+			if server.IdentityFile != "" {
+				path = filepath.Clean(identityPath(server.IdentityFile, dir))
+			}
+			if path == info.IdentityFile {
 				info.ReferencedBy = append(info.ReferencedBy, server.Name)
 			}
 		}
@@ -377,9 +427,6 @@ func (a *App) DeleteSSHKey(name string) error {
 		return err
 	}
 	a.forgetKeyPassphrase(info.IdentityFile)
-	a.nativeSSH.mu.Lock()
-	delete(a.nativeSSH.signers, info.IdentityFile)
-	a.nativeSSH.mu.Unlock()
 	err = os.Remove(info.IdentityFile + ".pub")
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

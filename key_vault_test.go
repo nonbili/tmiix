@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 type fakeVault struct {
@@ -103,7 +105,12 @@ func TestKeyPassphrase(t *testing.T) {
 					}
 				}()
 			}
-			got, err := app.keyPassphrase(ctx, "tab", path)
+			got := ""
+			err := app.unlockSSHKey(ctx, "tab", path, func(passphrase string) error {
+				got = passphrase
+				_, err := ssh.ParsePrivateKeyWithPassphrase(data, []byte(passphrase))
+				return err
+			})
 			if got != test.want || !errors.Is(err, test.wantErr) {
 				t.Errorf("got %q, error %v; want %q, error %v", got, err, test.want, test.wantErr)
 			}
@@ -119,10 +126,38 @@ func TestLockDuringBiometricPromptCancels(t *testing.T) {
 	vault := &fakeVault{saved: map[string]string{"/key": "secret"}, loadErr: errVaultFailed}
 	vault.onLoad = func() { app.LockNow() }
 	app.vault = vault
-	if _, err := app.keyPassphrase(app.sshContext(), "tab", "/key"); !errors.Is(err, context.Canceled) {
+	open := func(string) error { t.Fatal("opened the key"); return nil }
+	if err := app.unlockSSHKey(app.sshContext(), "tab", "/key", open); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want canceled", err)
 	}
 	if !vault.has("/key") || vault.loads != 1 {
 		t.Fatalf("saved = %v, loads = %d", vault.saved, vault.loads)
+	}
+}
+
+func TestDisableBiometricUnlockForgetsUnlockedKey(t *testing.T) {
+	const passphrase = "correct horse"
+	f := startNativeSSHFixture(t, passphrase)
+	path := expandHome("~/.ssh/id_ed25519")
+	f.server.IdentityFile = filepath.Dir(path) + "/./id_ed25519"
+	app := NewApp()
+	defer app.nativeSSH.close()
+	app.sshBackendOnce.Do(func() { app.sshBackend = &app.nativeSSH })
+	app.nativeSSH.prompt = app.unlockSSHKey
+	vault := &fakeVault{saved: map[string]string{path: passphrase}}
+	app.vault = vault
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := app.nativeSSH.client(ctx, f.server, "tab", true); err != nil {
+		t.Fatal(err)
+	}
+	if len(app.nativeSSH.signers) != 1 || vault.loads != 1 {
+		t.Fatalf("signers = %d, loads = %d", len(app.nativeSSH.signers), vault.loads)
+	}
+	if err := app.DisableBiometricUnlock("id_ed25519"); err != nil {
+		t.Fatal(err)
+	}
+	if len(app.nativeSSH.signers) != 0 || vault.has(path) {
+		t.Fatal("the key is still unlocked or its passphrase saved")
 	}
 }

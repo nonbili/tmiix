@@ -23,7 +23,9 @@ import (
 const nativeSSHTimeout = 15 * time.Second
 
 type nativeTransport struct {
-	prompt func(ctx context.Context, owner, path string) (string, error)
+	// prompt passes the key's passphrase to open, which fails if it is wrong.
+	// Its own error means that there was no passphrase to try.
+	prompt func(ctx context.Context, owner, path string, open func(passphrase string) error) error
 	trust  func(context.Context, string, sshHostTrust) error
 
 	mu         sync.Mutex
@@ -235,7 +237,10 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 	dialer := net.Dialer{Timeout: nativeSSHTimeout}
 	conn, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
-		return nil, err
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, sshDialError(address, err)
 	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
@@ -271,11 +276,9 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 		}
 	}()
 	sock := sshAgentSocket()
-	keyPaths := []string{
-		filepath.Join(sshDir, "id_ed25519"),
-		filepath.Join(sshDir, "id_ecdsa"),
-		filepath.Join(sshDir, "id_rsa"),
-		filepath.Join(sshDir, "id_mldsa44_ed25519"),
+	var keyPaths []string
+	for _, name := range defaultSSHKeyNames {
+		keyPaths = append(keyPaths, filepath.Join(sshDir, name))
 	}
 	explicit := server.IdentityFile != "" && !strings.EqualFold(server.IdentityFile, "none")
 	if explicit {
@@ -283,10 +286,21 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 		keyPaths = slices.DeleteFunc(keyPaths, func(defaultPath string) bool { return defaultPath == path })
 		keyPaths = append([]string{path}, keyPaths...)
 	}
+	findOnlyKey := server.IdentityFile == ""
 	var keyErr error
+	// A default key that is not usable matters only if no other key was.
+	var defaultKeyErr error
+	var offered []sshOfferedKey
+	// Set once the server has turned down everything there is to offer.
+	var authErr error
+	serverName := server.Name
+	if serverName == "" {
+		serverName = server.Host
+	}
 	config.AuthCallback = func(auth *ssh.ClientAuthContext) (ssh.AuthMethod, error) {
 		if !slices.Contains(auth.AllowedMethods, "publickey") {
-			return nil, keyErr
+			authErr = sshAuthError(serverName, username, sshDir, auth, offered)
+			return nil, nil
 		}
 		if sock != "" {
 			agentDialer := net.Dialer{Timeout: 2 * time.Second}
@@ -295,27 +309,42 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 			if agentConn != nil {
 				_ = agentConn.SetDeadline(time.Now().Add(2 * time.Second))
 				if signers, err := agent.NewClient(agentConn).Signers(); err == nil && len(signers) > 0 {
+					offered = append(offered, sshOfferedKey{name: "the keys in the SSH agent"})
 					return ssh.PublicKeys(signers...), nil
 				}
 			}
 		}
-		for len(keyPaths) > 0 {
+		for {
+			if len(keyPaths) == 0 && findOnlyKey {
+				findOnlyKey = false
+				// The default names were tried already.
+				path := onlyDefaultSSHKey(sshDir)
+				if path != "" && !slices.Contains(defaultSSHKeyNames, filepath.Base(path)) {
+					keyPaths = []string{path}
+				}
+			}
+			if len(keyPaths) == 0 {
+				break
+			}
 			path := keyPaths[0]
 			keyPaths = keyPaths[1:]
 			isExplicit := explicit
 			explicit = false
 			data, err := os.ReadFile(path)
 			if err != nil {
-				if isExplicit || !errors.Is(err, os.ErrNotExist) {
-					keyErr = fmt.Errorf("read SSH identity %s: %w", path, err)
+				if isExplicit {
+					keyErr = sshIdentityError(path, err)
+				} else if !errors.Is(err, os.ErrNotExist) {
+					defaultKeyErr = sshIdentityError(path, err)
 				}
 				continue
 			}
 			digest := sha256.Sum256(data)
 			t.mu.Lock()
-			cached := t.signers[path]
+			cached := t.signers[filepath.Clean(path)]
 			t.mu.Unlock()
 			if cached.signer != nil && cached.digest == digest {
+				offered = append(offered, sshOfferedKey{fmt.Sprintf("SSH key %q", filepath.Base(path)), cached.signer.PublicKey().Type()})
 				return ssh.PublicKeys(cached.signer), nil
 			}
 			signer, err := ssh.ParsePrivateKey(data)
@@ -323,12 +352,14 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 			if errors.As(err, &encrypted) && prompt && t.prompt != nil {
 				// User input may take longer than the network handshake.
 				_ = conn.SetDeadline(time.Time{})
-				passphrase, promptErr := t.prompt(ctx, owner, path)
+				promptErr := t.prompt(ctx, owner, path, func(passphrase string) error {
+					signer, err = ssh.ParsePrivateKeyWithPassphrase(data, []byte(passphrase))
+					return err
+				})
 				_ = conn.SetDeadline(time.Now().Add(nativeSSHTimeout))
 				if promptErr != nil {
 					return nil, promptErr
 				}
-				signer, err = ssh.ParsePrivateKeyWithPassphrase(data, []byte(passphrase))
 				if err == nil {
 					t.mu.Lock()
 					// lock cancels ctx while holding mu, so a key decrypted by an
@@ -337,23 +368,40 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 						if t.signers == nil {
 							t.signers = make(map[string]cachedSSHSigner)
 						}
-						t.signers[path] = cachedSSHSigner{digest: digest, signer: signer}
+						t.signers[filepath.Clean(path)] = cachedSSHSigner{digest: digest, signer: signer}
 					}
 					t.mu.Unlock()
 				}
 			}
 			if err != nil {
-				keyErr = fmt.Errorf("load SSH identity %s: %w", path, err)
+				if isExplicit || encrypted != nil {
+					keyErr = sshIdentityError(path, err)
+				} else {
+					defaultKeyErr = sshIdentityError(path, err)
+				}
 				continue
 			}
+			offered = append(offered, sshOfferedKey{fmt.Sprintf("SSH key %q", filepath.Base(path)), signer.PublicKey().Type()})
 			return ssh.PublicKeys(signer), nil
 		}
-		return nil, keyErr
+		authErr = keyErr
+		if authErr == nil && len(offered) == 0 {
+			authErr = defaultKeyErr
+		}
+		if authErr == nil {
+			authErr = sshAuthError(serverName, username, sshDir, auth, offered)
+		}
+		return nil, nil
 	}
 	sshConn, channels, requests, err := ssh.NewClientConn(conn, address, config)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
+		}
+		// Any other error means that the login did not get as far as a refusal,
+		// for example because the agent could not sign or the connection broke.
+		if authErr != nil && strings.Contains(err.Error(), "ssh: unable to authenticate") {
+			return nil, authErr
 		}
 		return nil, fmt.Errorf("connect SSH to %s: %w", address, err)
 	}

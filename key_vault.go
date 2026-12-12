@@ -4,10 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
-	"os"
 	"path/filepath"
-
-	"golang.org/x/crypto/ssh"
 )
 
 // keyVault keeps SSH key passphrases that only a biometric scan can release.
@@ -27,30 +24,32 @@ var (
 	errVaultFailed      = errors.New("biometric unlock failed")
 )
 
-// keyPassphrase returns the passphrase for the key at path: from the vault if
-// it is there, otherwise by asking the user to type it.
-func (a *App) keyPassphrase(ctx context.Context, owner, path string) (string, error) {
+// unlockSSHKey passes the passphrase for the key at path to open: from the vault
+// if it is there, otherwise by asking the user to type it.
+func (a *App) unlockSSHKey(ctx context.Context, owner, path string, open func(passphrase string) error) error {
 	path = filepath.Clean(path)
-	if a.vault == nil || !a.vault.available() {
-		return a.passphrases.requestNative(ctx, owner, path)
-	}
-	if a.vault.has(path) {
+	useVault := a.vault != nil && a.vault.available()
+	if useVault && a.vault.has(path) {
 		passphrase, err := a.vault.load(ctx, path)
 		switch {
-		case err == nil && passphraseOpens(path, passphrase):
-			return passphrase, nil
 		case ctx.Err() != nil:
-			return "", ctx.Err()
+			return ctx.Err()
+		case err == nil && open(passphrase) == nil:
+			return nil
 		case errors.Is(err, errVaultCancelled):
-			return "", errPassphraseCancelled
+			return errPassphraseCancelled
 		case err == nil || errors.Is(err, errVaultInvalidated):
 			// The key was replaced, or the enrolled biometrics changed.
 			a.vault.remove(path)
 		}
 	}
-	passphrase, remember, err := a.passphrases.requestKey(ctx, owner, path, isManagedSSHKey(path) && !a.vault.has(path))
-	if err != nil || !remember || !passphraseOpens(path, passphrase) {
-		return passphrase, err
+	offerRemember := useVault && isManagedSSHKey(path) && !a.vault.has(path)
+	passphrase, remember, err := a.passphrases.requestKey(ctx, owner, path, offerRemember)
+	if err != nil {
+		return err
+	}
+	if open(passphrase) != nil || !remember {
+		return nil
 	}
 	if err := a.vault.store(ctx, path, passphrase); err != nil && ctx.Err() == nil {
 		log.Printf("key vault: store: %v", err)
@@ -58,29 +57,28 @@ func (a *App) keyPassphrase(ctx context.Context, owner, path string) (string, er
 			emitEvent("ssh:remember-failed", nil)
 		}
 	}
-	return passphrase, nil
+	return nil
 }
 
 // isManagedSSHKey reports whether SSH keys lists the key at path, which is where
 // its saved passphrase can be removed.
 func isManagedSSHKey(path string) bool {
 	dir, err := sshDirectory()
-	return err == nil && filepath.Dir(path) == filepath.Clean(dir) && validateSSHKeyName(filepath.Base(path)) == nil
-}
-
-func passphraseOpens(path, passphrase string) bool {
-	data, err := os.ReadFile(path)
-	if err != nil {
+	if err != nil || filepath.Dir(path) != filepath.Clean(dir) {
 		return false
 	}
-	_, err = ssh.ParsePrivateKeyWithPassphrase(data, []byte(passphrase))
+	_, _, err = readSSHKeyInfo(dir, filepath.Base(path))
 	return err == nil
 }
 
+// forgetKeyPassphrase also forgets the unlocked key, so the next connection asks.
 func (a *App) forgetKeyPassphrase(path string) {
 	if a.vault != nil {
 		a.vault.remove(filepath.Clean(path))
 	}
+	a.nativeSSH.mu.Lock()
+	delete(a.nativeSSH.signers, filepath.Clean(path))
+	a.nativeSSH.mu.Unlock()
 }
 
 // DisableBiometricUnlock makes the key ask for its typed passphrase again.

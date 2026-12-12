@@ -86,8 +86,9 @@ as `jp.nonbili.tmiix`. Use `wails3 task android:run` for an emulator.
 Open **SSH keys** in the app menu to create or import a private key.
 Copy or share its public key, then add that public key to the server's
 authorized keys. Use **Add SSH server** to enter the host, port, SSH username,
-and key. **Default** uses the usual identity filenames. Desktop builds show
-these controls when `ssh_backend = "native"`.
+and key. **Default** uses the usual identity filenames, or your only key if it
+has another name. Desktop builds show these controls when
+`ssh_backend = "native"`.
 
 On first connection, compare the displayed host-key fingerprint with a
 trusted copy before selecting **Trust**. Tmiix remembers trusted hosts and

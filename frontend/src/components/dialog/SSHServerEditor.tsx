@@ -1,5 +1,6 @@
+import { errorMessage } from '../../lib/errors'
 import { isAndroid } from '../../lib/platform'
-import { selectedSSHIdentity } from '../../lib/sshIdentity'
+import { defaultSSHKeyName, selectedSSHIdentity } from '../../lib/sshIdentity'
 import { useEffect, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { AddSSHServer } from '../../../bindings/tmiix/app'
@@ -22,11 +23,12 @@ export function SSHServerEditor() {
     if (!editor) return
     setServer(SSHServer.createFrom(editor.server ?? {}))
     setError('')
-    void refreshSSHKeys().catch((err) => setError(String(err)))
+    void refreshSSHKeys().catch((err) => setError(errorMessage(err)))
   }, [editor])
 
   const close = () => { if (!busy) sshKeys$.serverEditor.set(null) }
   const identity = server.identityFile ?? ''
+  const defaultKey = isAndroid() ? defaultSSHKeyName(keys) : undefined
   const selected = selectedSSHIdentity(identity, keys, isAndroid())
 
   const save = async () => {
@@ -45,7 +47,7 @@ export function SSHServerEditor() {
       sshKeys$.serverEditor.set(null)
       void loadServerSessions(name)
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err))
+      setError(errorMessage(err))
     } finally {
       setBusy(false)
     }
@@ -67,7 +69,7 @@ export function SSHServerEditor() {
           <label className="block text-sm">Port<input className={inputClass} type="number" min={1} max={65535} placeholder="22" value={server.port || ''} onChange={(event) => setServer({ ...server, port: Number(event.target.value) })} /></label>
           <label className="block text-sm">SSH key
             <select className={inputClass} value={selected} onChange={(event) => setServer({ ...server, identityFile: event.target.value })}>
-              <option value="">Default</option>
+              <option value="">{defaultKey ? `Default (${defaultKey})` : 'Default'}</option>
               {selected && !keys.some((key) => key.identityFile === selected) && <option value={selected}>{selected}</option>}
               {keys.map((key) => <option key={key.name} value={key.identityFile}>{key.name}</option>)}
             </select>
