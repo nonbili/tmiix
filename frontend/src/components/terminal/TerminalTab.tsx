@@ -19,6 +19,7 @@ import { isAndroid } from '../../lib/platform'
 import { consumeTerminalModifiers, defaultTerminalModifiers, terminalKeySequence, type TerminalModifiers } from '../../lib/terminalKeys'
 import { forgetTabInput, writeTab } from '../../lib/tabInput'
 import { symbolFontFallback } from '../../lib/terminalFont'
+import { bindTerminalTextInput } from '../../lib/terminalTextInput'
 import { bindTerminalTouch, linesPerWheel } from '../../lib/terminalTouch'
 import { tmuxPrefixLabel, tmuxPrefixSequence } from '../../lib/tmuxPrefix'
 import { AndroidTerminalBar } from './AndroidTerminalBar'
@@ -26,6 +27,8 @@ import { useTmuxWindows } from './useTmuxWindows'
 
 const XTERM_SECONDARY_DA_RESPONSE = '[>0;276;0c'
 const ENABLE_WEBGL = !isMac
+// Arrow keys, which scrolling by touch can also send, and mouse clicks.
+const MOVES_CURSOR = /^\x1b(?:[O[][A-D]|\[<[0-2];)/
 const DEFAULT_FONT = {
   family: '"JetBrains Mono", "SF Mono", "Menlo", "Consolas", monospace',
   size: 13,
@@ -196,10 +199,19 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
   const modifiersRef = useRef(defaultTerminalModifiers)
   const bypassModifiers = useRef(false)
   const pendingTmuxKey = useRef(false)
+  const textInputRef = useRef<ReturnType<typeof bindTerminalTextInput>>(undefined)
   const [modifiers, setModifierDisplay] = useState(defaultTerminalModifiers)
   const setModifiers = (next: TerminalModifiers) => {
     modifiersRef.current = next
     setModifierDisplay(next)
+  }
+  const sendUnmodified = (terminal: Terminal, text: string) => {
+    bypassModifiers.current = true
+    try {
+      terminal.input(text, true)
+    } finally {
+      bypassModifiers.current = false
+    }
   }
   const menu = useContextMenu()
   const onClosedRef = useRef(onClosed)
@@ -279,9 +291,13 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
       pasteTarget,
       terminal,
       () => linesPerWheel(tmuxRef.current.state?.windows.find((item) => item.active)?.command),
-      (left) => tmuxRef.current.cyclePane(left),
+      (left) => {
+        textInputRef.current?.finish()
+        tmuxRef.current.cyclePane(left)
+      },
     ) : undefined
     const onPaste = (event: ClipboardEvent) => {
+      textInputRef.current?.finish()
       void handlePasteEvent(tabId, terminal, event)
     }
     pasteTarget.addEventListener('paste', onPaste, true)
@@ -346,6 +362,11 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
     terminal.attachCustomKeyEventHandler((event) => {
       if (event.type !== 'keydown') return true
       const action = matchAction(event)
+      if (android) {
+        // The keyboard changed the text, which textInput handles.
+        if (event.keyCode === 229) return false
+        if (!MODIFIER_ONLY_KEYS.has(event.key)) textInputRef.current?.finish()
+      }
       if (action === 'terminal.copy') {
         if (!terminal.hasSelection()) return true
         event.preventDefault()
@@ -409,24 +430,15 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
 
     const data = terminal.onData((d) => {
       if (d === XTERM_SECONDARY_DA_RESPONSE) return
+      if (!bypassModifiers.current && MOVES_CURSOR.test(d)) textInputRef.current?.finish()
       writeTab(tabId, android && !bypassModifiers.current ? mapTypedCharacter(d) ?? d : d)
     })
 
-    const onComposingInput = (event: Event) => {
-      const input = event as InputEvent
-      const textarea = terminal.textarea
-      if (event.target !== textarea || !textarea || !input.isComposing || !input.data) return
-      const data = mapTypedCharacter(input.data)
-      if (data === undefined) return
-      // Gboard can leave a single letter in its composing buffer until the
-      // next key. Send a modifier or tmux command key now and discard that composition
-      // without blurring the textarea or dismissing the IME.
-      event.stopPropagation()
-      textarea.value = ''
-      textarea.dispatchEvent(new CompositionEvent('compositionend'))
-      writeTab(tabId, data)
-    }
-    if (android) pasteTarget.addEventListener('input', onComposingInput, true)
+    const textInput = android ? bindTerminalTextInput(pasteTarget, terminal, {
+      send: (text) => sendUnmodified(terminal, text),
+      mapCharacter: mapTypedCharacter,
+    }) : undefined
+    textInputRef.current = textInput
 
     const title = terminal.onTitleChange((t) => {
       if (t) updateTabLabel(tabId, t)
@@ -464,6 +476,7 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
     let reconnectingStream = false
     const offClosed = EventsOn(`terminal:closed:${tabId}`, (clean: boolean) => {
       touch?.stop()
+      textInput?.discard()
       forgetTabInput(tabId)
       if (clean === false) reconnectingStream = true
       onClosedRef.current(clean ?? true)
@@ -509,7 +522,8 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
       forgetTabInput(tabId)
       ro.disconnect()
       touch?.dispose()
-      if (android) pasteTarget.removeEventListener('input', onComposingInput, true)
+      textInput?.dispose()
+      textInputRef.current = undefined
       pasteTarget.removeEventListener('paste', onPaste, true)
       document.removeEventListener('mousedown', onDocMouseDown, true)
       document.removeEventListener('mousemove', onDocDragMotion)
@@ -656,18 +670,14 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
   const sendExtraKey = (key: string) => {
     const terminal = termRef.current
     if (!terminal) return
+    textInputRef.current?.finish()
     const current = modifiersRef.current
     const data = key === 'tmux'
       ? tmuxPrefixSequence(tmuxPrefix) ?? '\x02'
       : terminalKeySequence(key, current, terminal.modes.applicationCursorKeysMode)
     if (pendingTmuxKey.current) tmux.refreshSoon()
     pendingTmuxKey.current = key === 'tmux'
-    bypassModifiers.current = true
-    try {
-      terminal.input(data, true)
-    } finally {
-      bypassModifiers.current = false
-    }
+    sendUnmodified(terminal, data)
     setModifiers(consumeTerminalModifiers(current))
   }
 
@@ -697,7 +707,10 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
         <AndroidTerminalBar
           disabled={disconnected || tab.status === 'reconnecting'}
           windows={tmux.state?.windows ?? []}
-          onSelectWindow={tmux.selectWindow}
+          onSelectWindow={(id) => {
+            textInputRef.current?.finish()
+            tmux.selectWindow(id)
+          }}
           onToggleZoom={tmux.toggleZoom}
           tmuxPrefix={tmuxPrefixLabel(tmuxPrefix)}
           modifiers={modifiers}
