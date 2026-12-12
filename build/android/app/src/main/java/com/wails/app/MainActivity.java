@@ -22,6 +22,7 @@ import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.util.Log;
+import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -98,6 +99,11 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+
+        // Keep terminal contents out of the recent apps preview.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(false);
+        }
 
         // Keep terminal controls clear of the system bars and soft keyboard.
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main_container), (view, insets) -> {
@@ -907,6 +913,9 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
         if (bridge != null) {
             bridge.onResume();
         }
@@ -915,6 +924,11 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        // Older versions cannot disable only the recent apps preview (see
+        // onCreate), so block captures while the app is leaving the screen.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
         if (bridge != null) {
             bridge.onPause();
         }
