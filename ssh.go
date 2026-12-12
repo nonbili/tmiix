@@ -6,10 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
+	"syscall"
+
+	"golang.org/x/crypto/ssh"
 )
 
 type SSHServer struct {
@@ -208,7 +212,7 @@ func (a *App) AttachRemoteSession(tabId, serverName, sessionName string) error {
 	if err != nil {
 		return err
 	}
-	return a.openRemoteTab(tabId, *s, remoteTabCommand(remoteAttachCommand(sessionName)))
+	return a.openRemoteTab(tabId, *s, remoteTabCommand(remoteAttachCommand(sessionName)), false)
 }
 
 func (a *App) KillRemoteSession(serverName, sessionName string) error {
@@ -277,17 +281,49 @@ func (a *App) OpenRemoteShell(tabId, serverName string) error {
 	if err != nil {
 		return err
 	}
-	return a.openRemoteTab(tabId, *s, remoteTabCommand(remoteShellScript))
+	return a.openRemoteTab(tabId, *s, remoteTabCommand(remoteShellScript), true)
 }
 
-func (a *App) openRemoteTab(tabID string, server SSHServer, command string) error {
+// remoteShellExited reports whether err, from waiting for a remote login shell,
+// means that the shell ended by itself and not that the connection was lost. A
+// shell ends with the status of its last command, so Ctrl+D after a failed one
+// is an error too.
+func remoteShellExited(err error) bool {
+	var status int
+	var native *ssh.ExitError
+	var process *exec.ExitError
+	switch {
+	case errors.As(err, &native):
+		if native.Signal() != "" {
+			return false
+		}
+		status = native.ExitStatus()
+	case errors.As(err, &process):
+		status = process.ExitCode()
+		// -1 is a signal, and 255 an error of the ssh command itself.
+		if status == -1 || status == 255 {
+			return false
+		}
+	default:
+		return false
+	}
+	// shellWrappedSSH and unzoomAfter turn a signal that killed ssh or the shell
+	// into a status. The last command may have been killed instead, but then
+	// reconnecting does no harm.
+	switch syscall.Signal(status - 128) {
+	case syscall.SIGHUP, syscall.SIGKILL, syscall.SIGTERM:
+		return false
+	}
+	return true
+}
+
+func (a *App) openRemoteTab(tabID string, server SSHServer, command string, remoteShell bool) error {
 	transport := a.remoteTransport()
 	watchPassphrase := transport != &a.nativeSSH
-	return a.openTab(tabID, server.Name, watchPassphrase, true, func(ctx context.Context, size terminalSize) (terminalStream, string, int, error) {
+	return a.openTab(tabID, server.Name, watchPassphrase, true, func(ctx context.Context, s *ptySession, size terminalSize) (terminalStream, string, int, error) {
+		s.remoteShell = remoteShell
 		a.mu.Lock()
-		if s := a.tabs[tabID]; s != nil {
-			s.server, s.serverCtx = &server, ctx
-		}
+		s.server, s.serverCtx = &server, ctx
 		a.mu.Unlock()
 		stream, err := transport.open(ctx, server, command, tabID, size)
 		return stream, "", 0, err

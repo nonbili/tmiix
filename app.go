@@ -25,6 +25,9 @@ type ptySession struct {
 	// and are left for the terminal. Touched only by readTab.
 	authenticated bool
 	serverName    string
+	// remoteShell is set for a login shell on a server, rather than a tmux
+	// session. Set before readTab starts.
+	remoteShell bool
 	// server is what a remote tab connected to, even if the saved server was
 	// edited since. Guarded by App.mu.
 	server    *SSHServer
@@ -149,7 +152,7 @@ func sessionForClientTTY(listClientsOutput, tty string) string {
 	return ""
 }
 
-func (a *App) openTab(tabId, serverName string, watchPassphrase, expectTTYMarker bool, open func(context.Context, terminalSize) (terminalStream, string, int, error)) error {
+func (a *App) openTab(tabId, serverName string, watchPassphrase, expectTTYMarker bool, open func(context.Context, *ptySession, terminalSize) (terminalStream, string, int, error)) error {
 	ctx, cancel := context.WithCancel(a.sshContext())
 	a.mu.Lock()
 	old := a.tabs[tabId]
@@ -168,7 +171,7 @@ func (a *App) openTab(tabId, serverName string, watchPassphrase, expectTTYMarker
 		a.stopTab(tabId, old)
 	}
 
-	stream, tty, pid, err := open(ctx, initialSize)
+	stream, tty, pid, err := open(ctx, s, initialSize)
 	a.mu.Lock()
 	if a.tabs[tabId] != s {
 		a.mu.Unlock()
@@ -348,7 +351,7 @@ func (a *App) readTab(tabId string, s *ptySession) {
 	}
 	a.passphrases.cancelFor(tabId)
 
-	// Distinguish a clean end (user typed `exit`, detached tmux, killed the
+	// Distinguish a clean end (user left the shell, detached tmux, killed the
 	// session) from a failure — most importantly an ssh connection that
 	// dropped, as happens when the machine suspends/resumes. The frontend uses
 	// this to decide whether to auto-reconnect remote tabs. We only reap here
@@ -357,7 +360,9 @@ func (a *App) readTab(tabId string, s *ptySession) {
 	s.cancel()
 	werr := s.stream.Wait()
 	_ = s.stream.Close()
-	if werr == nil || s.serverName == "" {
+	// Without the marker the shell never started, which is a failed connection.
+	clean := werr == nil || s.remoteShell && s.authenticated && remoteShellExited(werr)
+	if clean || s.serverName == "" {
 		a.mu.Lock()
 		if a.tabs[tabId] == nil {
 			delete(a.tabSizes, tabId)
@@ -367,7 +372,7 @@ func (a *App) readTab(tabId string, s *ptySession) {
 	if werr != nil && s.serverName != "" {
 		log.Printf("remote terminal exited tab=%s err=%v", tabId, werr)
 	}
-	emitEvent("terminal:closed:"+tabId, werr == nil)
+	emitEvent("terminal:closed:"+tabId, clean)
 }
 
 func (a *App) filterTabOutput(tabId string, s *ptySession, data []byte) (output []byte, ready bool) {

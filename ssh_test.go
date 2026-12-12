@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -145,5 +146,80 @@ func TestRemoteShellScriptReportsTTY(t *testing.T) {
 				t.Fatalf("remoteTTY = %q, want the shell's pty path", s.remoteTTY)
 			}
 		})
+	}
+}
+
+func TestRemoteShellExitedOpenSSH(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	for script, want := range map[string]bool{
+		"exit 1": true, "exit 130": true, "exit 129": false, "exit 255": false,
+		"kill -KILL $$": false, "kill -TERM $$": false,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		err := shellWrappedSSH(nil).Run()
+		if err == nil || remoteShellExited(err) != want {
+			t.Errorf("%s: remoteShellExited(%v) = %v, want %v", script, err, !want, want)
+		}
+	}
+}
+
+// A fake ssh runs the remote command locally, with a shell that fails.
+func TestRemoteTabEndsWithFailedShell(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, script string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	write("ssh", `for command; do :; done; exec /bin/sh -c "$command"`)
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("SHELL", write("shell", "exit 130"))
+	// Keep away from the user's tmux server and settings.
+	write("tmux", "exit 1")
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+
+	for _, test := range []struct {
+		name        string
+		command     string
+		remoteShell bool
+		clean       bool
+	}{
+		{"shell", remoteShellScript, true, true},
+		{"shell on Android", unzoomAfter(remoteShellScript), true, true},
+		{"tmux", remoteShellScript, false, false},
+		{"shell that never started", "exit 130", true, false},
+	} {
+		app := NewApp()
+		app.tabSizes = map[string]terminalSize{"tab": {cols: 80, rows: 24}}
+		if err := app.openRemoteTab("tab", SSHServer{Name: "server", Host: "host"}, test.command, test.remoteShell); err != nil {
+			t.Fatal(err)
+		}
+		// The size is kept for a reconnect and dropped after a clean end.
+		ended, sized := false, true
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			app.mu.Lock()
+			ended = app.tabs["tab"] == nil
+			_, sized = app.tabSizes["tab"]
+			app.mu.Unlock()
+			if ended && sized != test.clean {
+				break
+			}
+		}
+		if !test.clean {
+			// Dropping the size would come slightly after the tab ends.
+			time.Sleep(200 * time.Millisecond)
+			app.mu.Lock()
+			_, sized = app.tabSizes["tab"]
+			app.mu.Unlock()
+		}
+		if !ended || sized == test.clean {
+			t.Errorf("%s: ended = %v, size kept = %v, want clean = %v", test.name, ended, sized, test.clean)
+		}
 	}
 }

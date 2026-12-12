@@ -12,6 +12,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -180,6 +182,20 @@ func serveNativeSSHTestSession(channel ssh.Channel, requests <-chan *ssh.Request
 				_, _ = io.WriteString(channel, "command output\n")
 			case remoteCommand("sh", "-c", "cat"):
 				_, _ = io.Copy(channel, channel)
+			case "exit-130", "exit-255", "exit-129", "exit-137", "exit-143":
+				status, _ := strconv.Atoi(strings.TrimPrefix(command.Value, "exit-"))
+				_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{uint32(status)}))
+				return
+			case "killed":
+				_, _ = channel.SendRequest("exit-signal", false, ssh.Marshal(struct {
+					Signal     string
+					CoreDumped bool
+					Error      string
+					Lang       string
+				}{Signal: "HUP"}))
+				return
+			case "no-status":
+				return
 			case "interactive":
 				fmt.Fprintf(channel.Stderr(), "%s %s\n", term, colorTerm)
 				done := make(chan struct{})
@@ -260,6 +276,28 @@ func TestNativeSSHCommandsAndTerminal(t *testing.T) {
 	out, err = transport.run(ctx, f.server, "test-command", false)
 	if err != nil || string(out) != "command output\n" {
 		t.Fatalf("run after disconnect output = %q, error = %v", out, err)
+	}
+}
+
+func TestRemoteShellExitedNative(t *testing.T) {
+	f := startNativeSSHFixture(t, "")
+	transport := &nativeTransport{}
+	t.Cleanup(transport.close)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for command, want := range map[string]bool{
+		"exit-130": true, "exit-255": true, "exit-129": false, "exit-137": false, "exit-143": false, "killed": false, "no-status": false,
+	} {
+		terminal, err := transport.open(ctx, f.server, command, "tab", terminalSize{cols: 102, rows: 33})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.Copy(io.Discard, terminal)
+		err = terminal.Wait()
+		_ = terminal.Close()
+		if err == nil || remoteShellExited(err) != want {
+			t.Errorf("%s: remoteShellExited(%v) = %v, want %v", command, err, !want, want)
+		}
 	}
 }
 

@@ -117,7 +117,7 @@ func TestUIRestartClosesTabsButKeepsConnection(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	open := func(context.Context, terminalSize) (terminalStream, string, int, error) {
+	open := func(context.Context, *ptySession, terminalSize) (terminalStream, string, int, error) {
 		stream, err := app.nativeSSH.open(ctx, fixture.server, "interactive", "tab", terminalSize{cols: 102, rows: 33})
 		return stream, "", 0, err
 	}
