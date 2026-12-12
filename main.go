@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -15,7 +16,17 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+var runningApp atomic.Pointer[App]
+
 func main() {
+	app := NewApp()
+	if !runningApp.CompareAndSwap(nil, app) {
+		// Android runs main again when it recreates the activity in a live
+		// process. Wails has already switched to the new WebView by now.
+		runningApp.Load().uiRestarted()
+		return
+	}
+
 	fullscreen := flag.Bool("fullscreen", false, "start the window in fullscreen mode")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	showVersionShort := flag.Bool("v", false, "print version and exit")
@@ -34,8 +45,6 @@ func main() {
 	if *fullscreen {
 		startState = application.WindowStateFullscreen
 	}
-
-	app := NewApp()
 
 	desktop := application.New(application.Options{
 		Name:        "tmiix",

@@ -83,7 +83,7 @@ public class WailsBridge {
 
     private final Activity activity;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private WebView webView;
+    private volatile WebView webView;
     private volatile boolean initialized = false;
     private SharedPreferences cachedSecurePrefs;
     private boolean securePrefsResolved = false;
@@ -175,6 +175,7 @@ public class WailsBridge {
         try {
             nativeShutdown();
             initialized = false;
+            webView = null;
         } catch (Exception e) {
             Log.e(TAG, "Error during shutdown", e);
         }
@@ -390,10 +391,10 @@ public class WailsBridge {
      * Post a Go callback onto the Android main thread.
      */
     public void runOnMainThread(final int callbackID) {
-        // Guard against the callback firing after shutdown() tore down the Go side
-        mainHandler.post(() -> {
-            if (initialized) nativeMainThreadCallback(callbackID);
-        });
+        // Run it even after shutdown(): Go outlives the activity, and dropping a
+        // callback leaves its event queue waiting forever, so the next activity
+        // would receive no events.
+        mainHandler.post(() -> nativeMainThreadCallback(callbackID));
     }
 
     // Clipboard (note: reads on Android 10+ require input focus)

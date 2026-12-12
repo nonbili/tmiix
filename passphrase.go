@@ -122,6 +122,16 @@ func (r *passphraseRegistry) cancelFor(owner string) {
 	}
 }
 
+func (r *passphraseRegistry) cancelAll() {
+	r.mu.Lock()
+	pending := r.pending
+	r.pending = map[string]*passphraseRequest{}
+	r.mu.Unlock()
+	for _, req := range pending {
+		close(req.reply)
+	}
+}
+
 // Bound methods called by the frontend modal.
 
 func (a *App) SubmitPassphrase(id, value string) {

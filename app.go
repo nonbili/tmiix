@@ -263,6 +263,29 @@ func (a *App) CloseTab(tabId string) {
 	a.stopTab(tabId, s)
 }
 
+// detachTabs takes every tab out of the app, so none of them reports its closed
+// stream as a dropped connection. The caller must stop them.
+func (a *App) detachTabs() map[string]*ptySession {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	tabs := a.tabs
+	a.tabs = map[string]*ptySession{}
+	clear(a.tabSizes)
+	return tabs
+}
+
+// uiRestarted drops what belonged to the previous page. The new one does not
+// know its tabs, and would reuse their ids. Connections stay open, so it can
+// reattach to tmux sessions without asking for a passphrase.
+func (a *App) uiRestarted() {
+	tabs := a.detachTabs()
+	a.passphrases.cancelAll()
+	for id, s := range tabs {
+		a.stopTab(id, s)
+	}
+	log.Printf("ui restarted: closed %d tabs", len(tabs))
+}
+
 func (a *App) stopTab(tabId string, s *ptySession) {
 	if s.cancel != nil {
 		s.cancel()
