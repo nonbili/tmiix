@@ -9,6 +9,8 @@ export const sshKeys$ = observable({
   knownHostsOpen: false,
   serverEditor: null as { server?: SSHServer } | null,
   items: [] as SSHKeyInfo[],
+  // Keys that wait for a passphrase or biometrics.
+  unlocking: 0,
   trust: [] as Array<{ id: string; host: { address: string; keyType: string; fingerprint: string } }>,
 })
 

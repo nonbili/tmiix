@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -463,5 +464,102 @@ func TestNativeSSHHostTrustAndQuietProbes(t *testing.T) {
 	if _, err := mismatch.run(ctx, f.server, "test-command", true); err == nil ||
 		!bytes.Contains([]byte(err.Error()), []byte("host key mismatch")) || prompts != 2 {
 		t.Fatalf("host mismatch: prompts = %d, err = %v", prompts, err)
+	}
+}
+
+func TestCheckClientsClosesSilentConnection(t *testing.T) {
+	f := startNativeSSHFixture(t, "")
+	// Forwards the connection, and can go silent without closing it.
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	var silent atomic.Bool
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			upstream, err := net.Dial("tcp", net.JoinHostPort(f.server.Host, strconv.Itoa(f.server.Port)))
+			if err != nil {
+				_ = conn.Close()
+				return
+			}
+			forward := func(to, from net.Conn) {
+				defer to.Close()
+				buf := make([]byte, 4096)
+				for {
+					n, err := from.Read(buf)
+					if err != nil {
+						return
+					}
+					if !silent.Load() {
+						_, _ = to.Write(buf[:n])
+					}
+				}
+			}
+			go forward(upstream, conn)
+			go forward(conn, upstream)
+		}
+	}()
+	server := f.server
+	server.Port = listener.Addr().(*net.TCPAddr).Port
+	transport := &nativeTransport{trust: func(context.Context, string, sshHostTrust) error { return nil }}
+	t.Cleanup(transport.close)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	client, err := transport.client(ctx, server, "tab", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() { _ = client.Wait(); close(ended) }()
+
+	transport.checkClients(200 * time.Millisecond)
+	select {
+	case <-ended:
+		t.Fatal("closed a connection that answers")
+	case <-time.After(500 * time.Millisecond):
+	}
+	silent.Store(true)
+	transport.checkClients(200 * time.Millisecond)
+	select {
+	case <-ended:
+	case <-time.After(2 * time.Second):
+		t.Fatal("kept a connection that does not answer")
+	}
+}
+
+func TestClientOutlivesCancelledDialOfAnotherCaller(t *testing.T) {
+	f := startNativeSSHFixture(t, "")
+	f.writeKnownHosts(t, nil)
+	asked := make(chan struct{}, 2)
+	first := true
+	transport := &nativeTransport{trust: func(ctx context.Context, _ string, _ sshHostTrust) error {
+		asked <- struct{}{}
+		if first {
+			first = false
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return nil
+	}}
+	t.Cleanup(transport.close)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	dialCtx, cancelDial := context.WithCancel(ctx)
+	go func() { _, _ = transport.client(dialCtx, f.server, "closed", true) }()
+	<-asked
+	result := make(chan error, 1)
+	go func() {
+		_, err := transport.client(ctx, f.server, "waiting", true)
+		result <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	cancelDial()
+	if err := <-result; err != nil {
+		t.Fatalf("waiting caller failed: %v", err)
 	}
 }

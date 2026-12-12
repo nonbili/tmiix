@@ -73,6 +73,11 @@ func (t *nativeTransport) client(ctx context.Context, server SSHServer, owner st
 				if pending.err != nil && prompt && !pending.prompt {
 					continue
 				}
+				// Only the caller that was dialing gave up, for example as its
+				// tab reconnects or was closed.
+				if errors.Is(pending.err, context.Canceled) {
+					continue
+				}
 				return pending.client, pending.err
 			}
 		}
@@ -170,6 +175,30 @@ func (t *nativeTransport) close() {
 	t.mu.Unlock()
 	for _, client := range clients {
 		_ = client.Close()
+	}
+}
+
+// checkClients closes the connections that do not answer within timeout. While
+// an app is in the background its connections can end without it being told.
+func (t *nativeTransport) checkClients(timeout time.Duration) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for server, client := range t.clients {
+		go func() {
+			alive := make(chan error, 1)
+			go func() {
+				_, _, err := client.SendRequest("keepalive@openssh.com", true, nil)
+				alive <- err
+			}()
+			select {
+			case err := <-alive:
+				if err == nil {
+					return
+				}
+			case <-time.After(timeout):
+			}
+			t.forgetClient(server, client)
+		}()
 	}
 }
 

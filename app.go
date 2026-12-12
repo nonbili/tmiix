@@ -57,6 +57,8 @@ type App struct {
 	lastSize       terminalSize            // of any tab, as they share one area
 	gen            uint64
 	passphrases    *passphraseRegistry
+	unlockingMu    sync.Mutex
+	unlocking      int // SSH keys that wait for the user
 	nativeSSH      nativeTransport
 	sshBackendOnce sync.Once
 	sshBackend     remoteTransport

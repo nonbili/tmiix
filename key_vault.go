@@ -27,6 +27,10 @@ var (
 // unlockSSHKey passes the passphrase for the key at path to open: from the vault
 // if it is there, otherwise by asking the user to type it.
 func (a *App) unlockSSHKey(ctx context.Context, owner, path string, open func(passphrase string) error) error {
+	// The UI must not replace an attempt that waits for the user. It cannot see
+	// the biometric prompt, which belongs to the system.
+	a.addUnlocking(1)
+	defer a.addUnlocking(-1)
 	path = filepath.Clean(path)
 	useVault := a.vault != nil && a.vault.available()
 	if useVault && a.vault.has(path) {
@@ -58,6 +62,14 @@ func (a *App) unlockSSHKey(ctx context.Context, owner, path string, open func(pa
 		}
 	}
 	return nil
+}
+
+// addUnlocking keeps the lock while it emits, so that the UI gets the counts in order.
+func (a *App) addUnlocking(delta int) {
+	a.unlockingMu.Lock()
+	defer a.unlockingMu.Unlock()
+	a.unlocking += delta
+	emitEvent("ssh:unlocking", a.unlocking)
 }
 
 // isManagedSSHKey reports whether SSH keys lists the key at path, which is where

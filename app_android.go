@@ -12,6 +12,10 @@ import (
 
 var errAndroidLocal = errors.New("local terminals are unavailable on Android")
 
+// resumeCheckTimeout leaves time for a phone to wake its network, but finds a
+// lost connection well before the regular keepalive does.
+const resumeCheckTimeout = 4 * time.Second
+
 func (a *App) startPlatform() {
 	a.autoLock.now = bootTime
 	a.vault = newKeyVault()
@@ -22,6 +26,7 @@ func (a *App) startPlatform() {
 		data, _ := event.Data.(map[string]any)
 		if visible, _ := data["visible"].(bool); visible {
 			a.appShown()
+			a.nativeSSH.checkClients(resumeCheckTimeout)
 		} else {
 			// elapsedRealtime in milliseconds, the same clock as bootTime.
 			at, ok := data["at"].(float64)

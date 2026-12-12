@@ -17,6 +17,7 @@ import { findServer } from './servers'
 import { markRecentSession, refreshRemoteSessions, refreshSessions, sessions$ } from './sessions'
 import { loadServerSessions, sidebar$ } from './sidebar'
 import { remoteKey } from '../lib/session'
+import { sshKeys$ } from './sshKeys'
 import { ui$ } from './ui'
 
 const OPEN_TMUX_HERE_COMMAND =
@@ -466,11 +467,15 @@ const MAX_RECONNECT_ATTEMPTS = 5
 // retry budget — distinguishing a one-off blip from a server that's truly gone.
 const STABLE_CONNECTION_MS = 20_000
 
-type ReconnectInfo = { attempts: number; timer?: number; connectedAt?: number; unlocking?: boolean }
+type ReconnectInfo = { attempts: number; timer?: number; connectedAt?: number; unlocking?: boolean; running?: boolean }
 const reconnects = new Map<string, ReconnectInfo>()
+// Android blocks the network of an app in the background, so attempts there only
+// use up the retries.
+let reconnectsPaused = false
 
+// The first attempt is at once, as most connections were lost while away.
 function reconnectBackoffMs(attempt: number) {
-  return Math.min(1000 * 2 ** (attempt - 1), 10_000)
+  return attempt === 1 ? 0 : Math.min(1000 * 2 ** (attempt - 2), 10_000)
 }
 
 function isReconnectable(tab: Tab): boolean {
@@ -507,6 +512,7 @@ function attemptReconnect(tab: Tab, info: ReconnectInfo) {
     return
   }
   const attempt = info.attempts
+  info.running = true
   reattachTab(tab)
     .then(() => {
       if (!getTabs().some((item) => item.id === tab.id)) {
@@ -537,16 +543,45 @@ function attemptReconnect(tab: Tab, info: ReconnectInfo) {
 function scheduleReconnect(tab: Tab) {
   const info = reconnects.get(tab.id) ?? { attempts: 0 }
   if (info.timer !== undefined) return
-  if (info.attempts >= MAX_RECONNECT_ATTEMPTS) {
+  info.running = false
+  if (!reconnectsPaused && info.attempts >= MAX_RECONNECT_ATTEMPTS) {
     reconnects.set(tab.id, info)
     setTabStatus(tab.id, 'disconnected')
     return
   }
   info.connectedAt = undefined
-  info.attempts += 1
   reconnects.set(tab.id, info)
+  if (reconnectsPaused) {
+    setTabStatus(tab.id, 'reconnecting')
+    return
+  }
+  info.attempts += 1
   setTabStatus(tab.id, 'reconnecting', info.attempts)
   info.timer = window.setTimeout(() => attemptReconnect(tab, info), reconnectBackoffMs(info.attempts))
+}
+
+export function pauseReconnects() {
+  reconnectsPaused = true
+  for (const info of reconnects.values()) {
+    window.clearTimeout(info.timer)
+    info.timer = undefined
+  }
+}
+
+// resumeReconnects starts over with every tab that has no connection, when the
+// app or the network is back. An attempt from before may be stuck, unless it
+// waits for the user, who may have left to look up the passphrase.
+export function resumeReconnects() {
+  reconnectsPaused = false
+  const prompting = ui$.askpass.open.peek() || sshKeys$.unlocking.peek() > 0 || sshKeys$.trust.peek().length > 0
+  for (const [id, { unlocking, running }] of [...reconnects]) {
+    const tab = getTabs().find((item) => item.id === id)
+    if (tab?.status !== 'reconnecting' && tab?.status !== 'disconnected') continue
+    if (running && prompting) continue
+    cancelReconnect(id)
+    reconnects.set(id, { attempts: 0, unlocking })
+    scheduleReconnect(tab)
+  }
 }
 
 // reconnectTab is the manual retry entry point (from the disconnected overlay).

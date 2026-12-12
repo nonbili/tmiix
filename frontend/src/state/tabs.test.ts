@@ -10,12 +10,16 @@ import {
   openLocalShell,
   openRemoteShell,
   openTmuxHere,
+  pauseReconnects,
   reconnectTab,
+  resumeReconnects,
   tabs$,
   updateTabLabel,
 } from './tabs'
 import { clearAllRemoteSessions, refreshRemoteSessions, sessions$ } from './sessions'
 import { sidebar$ } from './sidebar'
+import { sshKeys$ } from './sshKeys'
+import { closeAskpassPrompt, showAskpassPrompt } from './ui'
 
 const detectTabSession = DetectTabSession as unknown as ReturnType<typeof import('bun:test').mock>
 const attachRemoteSession = AttachRemoteSession as unknown as ReturnType<typeof import('bun:test').mock>
@@ -166,6 +170,63 @@ describe('manual reconnect', () => {
     handleTabReadyFromBackend('remote-1')
     expect(getTabs()[0].status).toBe('connected')
     expect(getTabs()[0].reconnectAttempt).toBeUndefined()
+  })
+})
+
+describe('in the background', () => {
+  const tab = (id: string) => ({ id, kind: 'remote' as const, label: id, serverName: 'box', sessionName: id, color: null })
+
+  it('waits to reconnect, and then starts over without a delay', async () => {
+    tabs$.items.set([tab('a'), tab('b'), tab('c')])
+    tabs$.activeTabId.set('b')
+    handleTabClosedFromBackend('a', false) // waits for its timer
+    pauseReconnects()
+    handleTabClosedFromBackend('b', false)
+    await flush()
+    expect(attachRemoteSession).not.toHaveBeenCalled()
+    expect(getTabs().map((item) => item.status)).toEqual(['reconnecting', 'reconnecting', undefined])
+
+    resumeReconnects()
+    await flush()
+    expect(attachRemoteSession.mock.calls).toEqual([['a', 'box', 'a', false], ['b', 'box', 'b', true]])
+    expect(getTabs()[0]).toMatchObject({ status: 'reconnecting', reconnectAttempt: 1 })
+  })
+
+  it('replaces an attempt that is stuck, and retries tabs that gave up', async () => {
+    tabs$.items.set([tab('stuck'), tab('failed')])
+    attachRemoteSession.mockImplementation(() => new Promise(() => {}))
+    handleTabClosedFromBackend('stuck', false)
+    for (let attempt = 0; attempt <= 5; attempt++) {
+      handleTabClosedFromBackend('failed', false)
+      await flush()
+    }
+    expect(getTabs().map((item) => item.status)).toEqual(['reconnecting', 'disconnected'])
+    attachRemoteSession.mockClear()
+
+    pauseReconnects()
+    resumeReconnects()
+    await flush()
+    expect(attachRemoteSession.mock.calls.map(([id]) => id).sort()).toEqual(['failed', 'stuck'])
+
+    // An attempt that asks for the passphrase is not stuck, and a tab that gave
+    // up has none.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      handleTabClosedFromBackend('failed', false)
+      await flush()
+    }
+    expect(getTabs()[1].status).toBe('disconnected')
+    attachRemoteSession.mockClear()
+    showAskpassPrompt('id', 'Passphrase')
+    pauseReconnects()
+    resumeReconnects()
+    await flush()
+    closeAskpassPrompt()
+    sshKeys$.unlocking.set(1) // biometrics
+    resumeReconnects()
+    await flush()
+    sshKeys$.unlocking.set(0)
+    expect(attachRemoteSession.mock.calls.map(([id]) => id)).toEqual(['failed'])
+    attachRemoteSession.mockImplementation(async () => {})
   })
 })
 
