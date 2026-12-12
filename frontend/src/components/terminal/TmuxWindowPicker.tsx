@@ -4,6 +4,8 @@ import type { TmuxWindow } from '../../../bindings/tmiix/models'
 import { useLongPress } from '../../lib/useLongPress'
 
 interface TmuxWindowPickerProps {
+  inView: boolean
+  disabled: boolean
   windows: TmuxWindow[]
   onSelect: (id: string) => void
 }
@@ -27,7 +29,7 @@ function PaneDots({ item }: { item: TmuxWindow }) {
 
 // A menu on narrow screens, and a button for each window on wide ones. The
 // parent is the size container and sets the height of the buttons.
-export function TmuxWindowPicker({ windows, onSelect }: TmuxWindowPickerProps) {
+export function TmuxWindowPicker({ inView, disabled, windows, onSelect }: TmuxWindowPickerProps) {
   const [open, setOpen] = useState(false)
   // The menu opens above the bar, which can have several rows.
   const [barHeight, setBarHeight] = useState(0)
@@ -37,6 +39,10 @@ export function TmuxWindowPicker({ windows, onSelect }: TmuxWindowPickerProps) {
   useEffect(() => {
     activeButton.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [active?.id])
+  // The bar stays mounted in hidden tabs, where a menu would still count as open.
+  useEffect(() => {
+    if (!inView || disabled) setOpen(false)
+  }, [inView, disabled])
   useLayoutEffect(() => {
     const bar = menuButton.current?.closest<HTMLElement>('[data-key-bar]')
     if (!open || !bar) return
@@ -59,8 +65,9 @@ export function TmuxWindowPicker({ windows, onSelect }: TmuxWindowPickerProps) {
         type="button"
         aria-label={windowLabel(active) + '. Long press for the last window'}
         aria-haspopup="menu"
+        disabled={disabled}
         aria-expanded={open}
-        className="relative flex h-(--key-height) w-[82px] shrink-0 items-center gap-1 rounded-md border border-accent-muted bg-accent-soft px-1.5 font-mono text-xs text-accent @3xl:hidden"
+        className="relative flex h-(--key-height) w-[82px] shrink-0 items-center gap-1 rounded-md border border-accent-muted bg-accent-soft px-1.5 font-mono text-xs text-accent disabled:opacity-50 @3xl:hidden"
         {...press}
       >
         <span className="min-w-0 flex-1">
@@ -117,7 +124,8 @@ export function TmuxWindowPicker({ windows, onSelect }: TmuxWindowPickerProps) {
             type="button"
             aria-label={windowLabel(item)}
             aria-pressed={item.active}
-            className={'relative h-(--key-height) min-w-9 max-w-32 shrink-0 rounded-md border px-1.5 font-mono text-xs ' +
+            disabled={disabled}
+            className={'relative h-(--key-height) disabled:opacity-50 min-w-9 max-w-32 shrink-0 rounded-md border px-1.5 font-mono text-xs ' +
               (item.active ? 'border-accent-muted bg-accent-soft text-accent' : 'border-border bg-elevated text-foreground')}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => { if (!item.active) onSelect(item.id) }}

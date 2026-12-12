@@ -190,6 +190,62 @@ func TestTmuxWindowActions(t *testing.T) {
 	}
 }
 
+func TestAttachZooms(t *testing.T) {
+	tmux := startTestTmux(t)
+	tmux("new-session", "-d", "-s", "work", "-x", "200", "-y", "50", "cat")
+	tmux("split-window", "-h", "-t", "=work:", "cat")
+	attach := func(zoom bool) string {
+		t.Helper()
+		cmd := exec.Command("/bin/sh", "-c", unzoomAfter(remoteAttachCommand("work", zoom)))
+		cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+		before := tmux("list-clients", "-F", "#{client_tty}")
+		terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 60, Rows: 30})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = terminal.Close()
+			_ = cmd.Wait()
+		})
+		go func() { _, _ = io.Copy(io.Discard, terminal) }()
+		tty := ""
+		eventually(t, "tmux did not attach", func() bool {
+			for _, name := range strings.Fields(tmux("list-clients", "-F", "#{client_tty}")) {
+				if !strings.Contains(before+"\n", name+"\n") {
+					tty = name
+				}
+			}
+			return tty != ""
+		})
+		return tty
+	}
+	state := func() string {
+		return tmux("display-message", "-p", "-t", "=work:", "#{window_zoomed_flag} #{"+tmuxZoomMark+"}")
+	}
+
+	plain := attach(false)
+	if got := state(); got != "0" {
+		t.Fatalf("zoomed without being asked: %q", got)
+	}
+	tmux("detach-client", "-t", plain)
+	lost := attach(true)
+	if got := state(); got != "1 "+lost {
+		t.Fatalf("state = %q, want a zoom by %s", got, lost)
+	}
+	// Reconnected before the server noticed the lost connection.
+	tty := attach(true)
+	if got := state(); got != "1 "+tty {
+		t.Fatalf("state = %q, want the zoom taken over by %s", got, tty)
+	}
+	tmux("detach-client", "-t", lost)
+	time.Sleep(300 * time.Millisecond)
+	if got := state(); got != "1 "+tty {
+		t.Fatalf("state = %q after the lost connection ended", got)
+	}
+	tmux("detach-client", "-t", tty)
+	eventually(t, "still zoomed", func() bool { return state() == "0" })
+}
+
 func TestUnzoomWhenTerminalEnds(t *testing.T) {
 	for _, hangup := range []bool{false, true} {
 		t.Run(fmt.Sprintf("hangup=%t", hangup), func(t *testing.T) {
@@ -203,7 +259,7 @@ func TestUnzoomWhenTerminalEnds(t *testing.T) {
 			tmux("new-session", "-d", "-s", "grouped", "-t", "=work")
 			tmux("set-hook", "-gw", "window-layout-changed", "set-option -g @user hit")
 
-			cmd := exec.Command("/bin/sh", "-c", unzoomAfter(remoteAttachCommand("work")))
+			cmd := exec.Command("/bin/sh", "-c", unzoomAfter(remoteAttachCommand("work", false)))
 			cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 			terminal, err := pty.Start(cmd)
 			if err != nil {
@@ -307,7 +363,7 @@ func TestActionsFitWindowToTerminal(t *testing.T) {
 }
 
 func TestTmuxScriptsSurviveCsh(t *testing.T) {
-	for _, script := range []string{tmuxActionScript, tmuxUnzoomScript, tmuxWindowFormat, remoteAttachCommand("x")} {
+	for _, script := range []string{tmuxActionScript, tmuxUnzoomScript, tmuxWindowFormat, remoteAttachCommand("x", false)} {
 		if strings.ContainsAny(script, "!\n") {
 			t.Errorf("script has a newline or exclamation mark: %s", script)
 		}

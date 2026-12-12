@@ -112,6 +112,8 @@ function SortableTab({ tab, idx, tabCount, active, onClose, onSelect }: Sortable
             ? 'bg-accent-soft border-accent-muted/50 text-foreground-strong'
             : 'bg-transparent border-transparent text-foreground-muted hover:bg-elevated/60 hover:text-foreground hover:border-border/70'
         }`}
+        // Taking the focus from the terminal would close the Android keyboard.
+        onMouseDown={android ? (event) => event.preventDefault() : undefined}
         onClick={() => onSelect(tab.id)}
         onContextMenu={menu.onContextMenu}
         title={`${tab.label}${hotkeyHint}`}

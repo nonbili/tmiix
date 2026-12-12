@@ -13,6 +13,7 @@ export const RECENT_SESSIONS_STORAGE_KEY = 'tmiix.recent.sessions'
 export const LOCAL_COLOR_STORAGE_KEY = 'tmiix.local.color'
 export const TABS_STORAGE_KEY = 'tmiix.tabs'
 export const KEY_ROW_STORAGE_KEY = 'tmiix.keyRow'
+export const TERMINAL_SIZE_STORAGE_KEY = 'tmiix.terminal.size'
 export const MAX_RECENT_SESSIONS = 8
 
 export type StoredTab =
@@ -214,5 +215,25 @@ export function writeStoredKeyRow(row: KeyRow) {
     else window.localStorage.removeItem(KEY_ROW_STORAGE_KEY)
   } catch {
     /* ignore */
+  }
+}
+
+// The size of the last terminal, for the first one after a restart. It does not
+// fit if the device has been rotated or folded since.
+export function readStoredTerminalSize(): { cols: number; rows: number } | null {
+  try {
+    const { cols, rows, viewportWidth } = JSON.parse(window.localStorage.getItem(TERMINAL_SIZE_STORAGE_KEY) ?? '{}')
+    const valid = (value: unknown) => Number.isInteger(value) && Number(value) > 1 && Number(value) < 1000
+    return valid(cols) && valid(rows) && viewportWidth === window.innerWidth ? { cols, rows } : null
+  } catch {
+    return null
+  }
+}
+
+export function storeTerminalSize(cols: number, rows: number) {
+  try {
+    window.localStorage.setItem(TERMINAL_SIZE_STORAGE_KEY, JSON.stringify({ cols, rows, viewportWidth: window.innerWidth }))
+  } catch {
+    /* ignore storage failures */
   }
 }

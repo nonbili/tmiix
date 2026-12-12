@@ -7,7 +7,7 @@ import { holdTabInput } from '../../lib/tabInput'
 import type { Tab } from '../../types'
 
 const POLL_MS = 5000
-// Below this width a window with panes side by side is hard to read, so the
+// Keep this the same as in ssh.go. Below this width a window with panes side by side is hard to read, so the
 // active pane gets the whole screen.
 const ZOOM_BELOW_COLUMNS = 100
 
@@ -15,6 +15,7 @@ const ZOOM_BELOW_COLUMNS = 100
 // way to report changes made elsewhere, so it polls while the tab is in view.
 export function useTmuxWindows(tab: Tab, enabled: boolean, columns: () => number) {
   const [state, setState] = useState<TmuxState | null>(null)
+  const confirmed = useRef<TmuxState | null>(null)
   const [ready, setReady] = useState(false)
   const session = useRef(0)
   const queue = useRef<Promise<void>>(Promise.resolve())
@@ -43,10 +44,15 @@ export function useTmuxWindows(tab: Tab, enabled: boolean, columns: () => number
         if (started !== session.current) return
         const next = await call()
         // A later call knows better, unless the tab was left in between.
-        if (next && started === session.current && waiting.current === 1) setState(next)
+        if (next && started === session.current && waiting.current === 1) {
+          confirmed.current = next
+          setState(next)
+        }
       } catch (error) {
-        // The session may be gone. The next poll brings the bar back if not.
-        if (started === session.current && waiting.current === 1) setState(null)
+        // Most often the connection is gone, and is about to be replaced. A bar
+        // that comes and goes can change its height. But the switch that it may
+        // already show did not happen.
+        if (started === session.current && waiting.current === 1) setState(confirmed.current)
         console.error('tmux windows failed', error)
       } finally {
         waiting.current -= 1
@@ -92,11 +98,15 @@ export function useTmuxWindows(tab: Tab, enabled: boolean, columns: () => number
     unseen.current = true
     return () => {
       session.current += 1
+      setState(confirmed.current)
       window.clearTimeout(refreshTimer.current)
-      setState(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attached, id, serverName, sessionName])
+  useEffect(() => () => {
+    confirmed.current = null
+    setState(null)
+  }, [id, serverName, sessionName])
 
   useEffect(() => {
     if (!attached || !enabled) return
@@ -111,7 +121,8 @@ export function useTmuxWindows(tab: Tab, enabled: boolean, columns: () => number
   }, [attached, enabled, id, serverName, sessionName])
 
   return {
-    state: attached ? state : null,
+    // Kept while reconnecting, as the bar would change its height without it.
+    state: attached || tab.status === 'reconnecting' ? state : null,
     // After a tmux key command, without waiting for the next poll.
     refreshSoon: () => {
       if (!attached) return

@@ -334,13 +334,13 @@ export async function switchActiveTabRemote(serverName: string, sessionName: str
     await CloseTab(oldId)
     // Locking the app replaces the tab, and must not be followed by a connection.
     if (!getTabs().some((tab) => tab.id === newId)) return
-    await AttachRemoteSession(newId, serverName, sessionName)
+    await AttachRemoteSession(newId, serverName, sessionName, true)
   } catch (error) {
     console.error('remote switch failed', error)
   }
 }
 
-export async function attachRemote(serverName: string, sessionName: string) {
+export async function attachRemote(serverName: string, sessionName: string, inView = true) {
   const key = remoteKey(serverName, sessionName)
   const existing = getTabs().find(
     (tab) =>
@@ -363,10 +363,10 @@ export async function attachRemote(serverName: string, sessionName: string) {
     color: server?.color || null,
   }
   tabs$.items.set((current) => [...current, newTab])
-  tabs$.activeTabId.set(id)
+  if (inView) tabs$.activeTabId.set(id)
 
   try {
-    await AttachRemoteSession(id, serverName, sessionName)
+    await AttachRemoteSession(id, serverName, sessionName, inView)
     if (isAndroid()) ui$.sidebarCollapsed.set(true)
   } catch (error) {
     tabs$.items.set((current) => current.filter((tab) => tab.id !== id))
@@ -491,7 +491,7 @@ function cancelReconnect(id: string) {
 
 async function reattachTab(tab: Tab) {
   if (tab.kind === 'remote' && tab.serverName && tab.sessionName) {
-    await AttachRemoteSession(tab.id, tab.serverName, tab.sessionName)
+    await AttachRemoteSession(tab.id, tab.serverName, tab.sessionName, tabs$.activeTabId.peek() === tab.id)
   } else if (tab.kind === 'shell' && tab.serverName) {
     await OpenRemoteShell(tab.id, tab.serverName)
   } else {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { Terminal, type FontWeight } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -17,6 +17,7 @@ import { useContextMenu } from '../../lib/useContextMenu'
 import { SidebarSectionMenu, type SectionMenuItem } from '../sidebar/SidebarSectionMenu'
 
 import { isAndroid } from '../../lib/platform'
+import { storeTerminalSize } from '../../lib/storage'
 import { consumeTerminalModifiers, defaultTerminalModifiers, terminalKeySequence, type TerminalModifiers } from '../../lib/terminalKeys'
 import { forgetTabInput, writeTab } from '../../lib/tabInput'
 import { symbolFontFallback } from '../../lib/terminalFont'
@@ -178,6 +179,16 @@ function isAppInteractiveControl(el: Element | null): boolean {
     return true
   }
   return el instanceof HTMLElement && el.tabIndex >= 0
+}
+
+function resizeTab(tabId: string, cols: number, rows: number) {
+  void ResizeTab(tabId, cols, rows)
+  // The app starts without the keyboard.
+  if (isAndroid() && !isKeyboardOpen()) storeTerminalSize(cols, rows)
+}
+
+function isKeyboardOpen(): boolean {
+  return window.innerHeight < window.screen.height * 0.75
 }
 
 function hasOpenOverlay(): boolean {
@@ -415,7 +426,7 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
     const sync = () => {
       fit.fit()
       const d = fit.proposeDimensions()
-      if (d) void ResizeTab(tabId, d.cols, d.rows)
+      if (d) resizeTab(tabId, d.cols, d.rows)
     }
 
     const mapTypedCharacter = (text: string) => {
@@ -468,10 +479,13 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
     const ro = new ResizeObserver(() => sync())
     ro.observe(hostRef.current)
 
+    let resetBeforeData = false
     const offData = EventsOn(`terminal:data:${tabId}`, (chunk: string) => {
       const bin = atob(chunk)
       const bytes = new Uint8Array(bin.length)
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      if (resetBeforeData) terminal.write('\x1bc')
+      resetBeforeData = false
       terminal.write(bytes)
     })
     let reconnectingStream = false
@@ -485,8 +499,9 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
     const offReady = EventsOn(`terminal:ready:${tabId}`, () => {
       if (reconnectingStream && (tabRef.current.kind === 'remote' || tabRef.current.kind === 'session')) {
         // tmux repaints from a fresh terminal state. A new plain shell
-        // cannot repaint the previous shell's output.
-        terminal.write('\x1bc')
+        // cannot repaint the previous shell's output. Keep the old screen until
+        // the new one arrives, rather than show an empty one.
+        resetBeforeData = true
       }
       reconnectingStream = false
       sync()
@@ -559,12 +574,20 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
       if (fit) {
         fit.fit()
         const d = fit.proposeDimensions()
-        if (d) void ResizeTab(tabId, d.cols, d.rows)
+        if (d) resizeTab(tabId, d.cols, d.rows)
       }
       if (!android && !editorHoldsFocus && !hasOpenOverlay() && !isAppTextEntry(document.activeElement)) term?.focus()
     }, 0)
     return () => window.clearTimeout(id)
   }, [active, tabId, overlayOpen, disconnected, android, editorHoldsFocus])
+
+  // Hand the keyboard over to the new tab before the browser takes the focus from
+  // the hidden one. Closing the keyboard would resize every terminal.
+  useLayoutEffect(() => {
+    if (!android || !active || !isKeyboardOpen()) return
+    const focused = document.activeElement
+    if (focused?.classList.contains('xterm-helper-textarea') && !hostRef.current?.contains(focused)) termRef.current?.focus()
+  }, [android, active])
 
   // Keep the active terminal receiving input unless focus is legitimately in an
   // app UI input component or an overlay (dialog/menu) is open.
@@ -653,7 +676,7 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
       if (fit) {
         fit.fit()
         const size = fit.proposeDimensions()
-        if (size) void ResizeTab(tabId, size.cols, size.rows)
+        if (size) resizeTab(tabId, size.cols, size.rows)
       }
       if (
         active &&
@@ -713,8 +736,10 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
         inert={disconnected}
         className={'terminal-host isolate overflow-hidden ' + (android ? 'relative flex-1 min-h-0 touch-none' : 'absolute inset-0')}
       />
-      {android && active && (
+      {/* Also in hidden tabs, so that switching to one does not resize it. */}
+      {android && (
         <AndroidTerminalBar
+          active={active}
           disabled={disconnected || tab.status === 'reconnecting'}
           windows={tmux.state?.windows ?? []}
           onSelectWindow={(id) => {

@@ -13,6 +13,7 @@ const keyColors = (pressed?: boolean) =>
   pressed ? 'bg-accent-soft text-accent border-accent-muted' : 'bg-elevated text-foreground border-border active:bg-muted'
 
 interface AndroidTerminalBarProps {
+  active: boolean
   disabled: boolean
   windows: TmuxWindow[]
   onSelectWindow: (id: string) => void
@@ -24,7 +25,7 @@ interface AndroidTerminalBarProps {
 }
 
 export function AndroidTerminalBar({
-  disabled, windows, onSelectWindow, onToggleZoom, tmuxPrefix, modifiers, setModifiers, sendKey,
+  active: inView, disabled, windows, onSelectWindow, onToggleZoom, tmuxPrefix, modifiers, setModifiers, sendKey,
 }: AndroidTerminalBarProps) {
   const row = useValue(keyRow$.row)
   const active = windows.find((item) => item.active)
@@ -36,7 +37,7 @@ export function AndroidTerminalBar({
       data-key-bar
     >
       <div className="flex items-start gap-1 px-1 py-0.5">
-        <TmuxWindowPicker windows={windows} onSelect={onSelectWindow} />
+        <TmuxWindowPicker inView={inView} disabled={disabled} windows={windows} onSelect={onSelectWindow} />
         <div
           role="group"
           aria-label="Terminal extra keys"
@@ -71,7 +72,8 @@ export function AndroidTerminalBar({
             type="button"
             aria-label={zoomLabel}
             title={zoomLabel}
-            className="grid h-(--key-height) w-9 shrink-0 place-items-center rounded-md border border-border bg-elevated text-foreground"
+            disabled={disabled}
+            className="grid h-(--key-height) w-9 shrink-0 place-items-center rounded-md border border-border bg-elevated text-foreground disabled:opacity-50"
             onPointerDown={(event) => event.preventDefault()}
             onClick={onToggleZoom}
           >

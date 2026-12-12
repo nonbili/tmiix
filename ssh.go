@@ -207,12 +207,23 @@ func (a *App) listRemoteSessions(serverName string, promptPassphrase bool) ([]st
 	return strings.Split(trimmed, "\n"), nil
 }
 
-func (a *App) AttachRemoteSession(tabId, serverName, sessionName string) error {
+// Below this width a window with panes side by side is hard to read. Keep this
+// the same as in useTmuxWindows.ts.
+const zoomBelowColumns = 100
+
+// AttachRemoteSession zooms the active pane on a narrow Android screen if inView is set.
+// Other clients see the zoom too, so a tab in the background does without it.
+func (a *App) AttachRemoteSession(tabId, serverName, sessionName string, inView bool) error {
 	s, err := a.findServer(serverName)
 	if err != nil {
 		return err
 	}
-	return a.openRemoteTab(tabId, *s, remoteTabCommand(remoteAttachCommand(sessionName)), false)
+	a.mu.Lock()
+	size := a.expectedSize(tabId)
+	a.mu.Unlock()
+	// Only Android tabs undo the zoom when they end; see remoteTabCommand.
+	zoom := runtime.GOOS == "android" && inView && size.valid() && size.cols < zoomBelowColumns
+	return a.openRemoteTab(tabId, *s, remoteTabCommand(remoteAttachCommand(sessionName, zoom)), false)
 }
 
 func (a *App) KillRemoteSession(serverName, sessionName string) error {
@@ -257,11 +268,11 @@ func (a *App) detectRemoteTabSession(serverName, remoteTTY string) (string, erro
 const remoteTTYReport = `printf "\033]1337;tmiix-tty=%s\007" "$(tty)"`
 const remoteShellScript = `exec /bin/sh -c '` + remoteTTYReport + `; exec "${SHELL:-/bin/sh}" -l'`
 
-func remoteAttachCommand(sessionName string) string {
+func remoteAttachCommand(sessionName string, zoom bool) string {
 	// Report readiness after SSH reaches the server and tmux finds the session.
-	script := `tmux has-session -t "$1" || exit $?; ` + remoteTTYReport + `; exec ` +
+	script := `tmux has-session -t "$1" || exit $?; ` + remoteTTYReport + `; ` + tmuxAttachZoomScript + `exec ` +
 		remoteCommand("tmux", "-u", "-T", tmuxClientFeatures, "attach-session") + ` -t "$1"`
-	return remoteCommand("/bin/sh", "-c", script, "sh", sessionName)
+	return remoteCommand("/bin/sh", "-c", script, "sh", sessionName, zoomArg(zoom))
 }
 
 // remoteTabCommand undoes the zooms of the Android window bar when command ends.

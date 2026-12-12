@@ -160,7 +160,7 @@ describe('manual reconnect', () => {
     reconnectTab('remote-1')
     await flush()
     expect(attachRemoteSession).toHaveBeenCalledTimes(6)
-    expect(attachRemoteSession).toHaveBeenLastCalledWith('remote-1', 'box', 'work')
+    expect(attachRemoteSession).toHaveBeenLastCalledWith('remote-1', 'box', 'work', false)
     expect(getTabs()[0]).toMatchObject({ status: 'reconnecting', reconnectAttempt: 1 })
 
     handleTabReadyFromBackend('remote-1')
@@ -198,7 +198,7 @@ describe('locking', () => {
     expect(attachRemoteSession).toHaveBeenCalledTimes(1)
     handleTabReadyFromBackend(play.id)
     await flush()
-    expect(attachRemoteSession).toHaveBeenCalledWith(work.id, 'box', 'work')
+    expect(attachRemoteSession).toHaveBeenCalledWith(work.id, 'box', 'work', expect.any(Boolean))
     expect(sessions$.remote.peek()).toHaveProperty('box')
     expect(sidebar$.servers.box.state.peek()).toBe('loaded')
   })

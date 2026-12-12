@@ -57,6 +57,19 @@ const tmuxUnzoomScript = `t=$(tty); trap : HUP; "$@"; c=$?; ` +
 const tmuxWindowFormat = `#{window_id} #{window_index} #{window_active} #{window_panes} #{window_zoomed_flag} ` +
 	`#{||:#{window_bell_flag},#{window_activity_flag}} #{pane_index} b=#{pane-base-index} p=#{prefix} q=#{prefix2} #{window_last_flag} c=#{s/ /_/:pane_current_command} #{window_name}`
 
+// These need our tty in t, and the session in s.
+const tmuxZoomFunctions = `flag() { tmux display-message -p -t "$s" "$1"; }; ` +
+	`mark() { tmux set-option -w -t "$s" ` + tmuxZoomMark + ` "$t"; ` +
+	`tmux set-hook -gw "` + tmuxZoomHook + `" "if-shell -F '#{&&:#{` + tmuxZoomMark + `},#{==:#{window_zoomed_flag},0}}' ` +
+	`'set-option -w -u ` + tmuxZoomMark + `'" 2>/dev/null; }; `
+
+// Zooms the active pane of session $1 before attaching, if $2 is 1. Zooming it
+// afterwards would first show all panes, and resize the programs in them. It
+// also takes over the mark of a lost connection, which then leaves the zoom.
+const tmuxAttachZoomScript = `if [ "$2" = 1 ]; then t=$(tty); s="$1:"; ` + tmuxZoomFunctions +
+	`if [ "$(flag "#{window_zoomed_flag}")" = 1 ]; then if [ -n "$(flag "#{` + tmuxZoomMark + `}")" ]; then mark; fi; ` +
+	`elif [ "$(flag "#{window_panes}")" -gt 1 ]; then tmux resize-pane -Z -t "$s" && mark; fi; fi >/dev/null 2>&1; `
+
 // Arguments: our tty, action, its window ID, and 1 to zoom the pane that is
 // active afterwards. Prints 1, or 0 if the action did not switch as asked, and
 // then the windows.
@@ -77,10 +90,7 @@ const tmuxActionScript = `t=$1; ` +
 	// For a tmux without that hook.
 	`tmux list-windows -t "$s" -F "#{window_id} #{window_zoomed_flag} #{` + tmuxZoomMark + `}" | ` +
 	`while read -r w z m; do if [ "$z" = 0 ] && [ -n "$m" ]; then tmux set-option -w -u -t "$w" ` + tmuxZoomMark + `; fi; done; ` +
-	`flag() { tmux display-message -p -t "$s" "$1"; }; ` +
-	`mark() { tmux set-option -w -t "$s" ` + tmuxZoomMark + ` "$t"; ` +
-	`tmux set-hook -gw "` + tmuxZoomHook + `" "if-shell -F '#{&&:#{` + tmuxZoomMark + `},#{==:#{window_zoomed_flag},0}}' ` +
-	`'set-option -w -u ` + tmuxZoomMark + `'" 2>/dev/null; }; ` +
+	tmuxZoomFunctions +
 	`zoom() { if [ "$(flag "#{window_zoomed_flag}")" = 1 ]; then if [ -n "$(flag "#{` + tmuxZoomMark + `}")" ]; then mark; fi; ` +
 	`elif [ "$(flag "#{window_panes}")" -gt 1 ]; then tmux resize-pane -Z -t "$s" && mark; fi; ` +
 	// The terminal ended meanwhile, and may have cleaned up before the mark.
@@ -141,11 +151,14 @@ func (a *App) SetTmuxZoom(tabId, windowID string, zoomed bool) (*TmuxState, erro
 }
 
 func tmuxActionCommand(tty, action, windowID string, zoom bool) string {
-	zoomArg := "0"
+	return remoteCommand("/bin/sh", "-c", tmuxActionScript, "sh", tty, action, windowID, zoomArg(zoom), tmuxWindowFormat)
+}
+
+func zoomArg(zoom bool) string {
 	if zoom {
-		zoomArg = "1"
+		return "1"
 	}
-	return remoteCommand("/bin/sh", "-c", tmuxActionScript, "sh", tty, action, windowID, zoomArg, tmuxWindowFormat)
+	return "0"
 }
 
 func (a *App) tmuxAction(tabId, action, windowID string, zoom bool) (*TmuxState, error) {
@@ -158,7 +171,7 @@ func (a *App) tmuxAction(tabId, action, windowID string, zoom bool) (*TmuxState,
 	}
 	a.mu.Unlock()
 	if server == nil || tty == "" {
-		return &TmuxState{Windows: []TmuxWindow{}}, nil // closed, or not ready
+		return nil, nil // closed, or not ready
 	}
 	ctx, cancel := context.WithTimeout(tabCtx, 10*time.Second)
 	defer cancel()

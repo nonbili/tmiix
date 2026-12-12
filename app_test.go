@@ -3,6 +3,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -206,5 +208,24 @@ func TestSessionForClientTTY(t *testing.T) {
 	}
 	if got := sessionForClientTTY(out, "/dev/pts/9"); got != "" {
 		t.Fatalf("sessionForClientTTY = %q, want empty for an unattached tty", got)
+	}
+}
+
+func TestNewTabStartsWithTheSizeOfOtherTabs(t *testing.T) {
+	app := NewApp()
+	if err := app.ResizeTab("old", 52, 30); err != nil {
+		t.Fatal(err)
+	}
+	var got terminalSize
+	failed := errors.New("stop here")
+	err := app.openTab("new", "", false, false, func(_ context.Context, _ *ptySession, size terminalSize) (terminalStream, string, int, error) {
+		got = size
+		return nil, "", 0, failed
+	})
+	if !errors.Is(err, failed) || got != (terminalSize{cols: 52, rows: 30}) {
+		t.Fatalf("size = %+v, error = %v", got, err)
+	}
+	if len(app.tabSizes) != 0 {
+		t.Fatalf("kept sizes of tabs that never opened: %v", app.tabSizes)
 	}
 }

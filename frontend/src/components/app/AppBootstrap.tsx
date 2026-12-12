@@ -2,8 +2,8 @@ import { loadSSHKeyCapability } from '../../state/sshKeys'
 import { useValue } from '@legendapp/state/react'
 import { useEffect } from 'react'
 import { isAndroid } from '../../lib/platform'
-import { GetSettings, IsTmuxAvailable } from '../../../bindings/tmiix/app'
-import { hasStoredThemeId, hasStoredUIThemeId, readStoredTabsState, storedTabKey } from '../../lib/storage'
+import { GetSettings, IsTmuxAvailable, ResizeTab } from '../../../bindings/tmiix/app'
+import { hasStoredThemeId, hasStoredUIThemeId, readStoredTabsState, readStoredTerminalSize, storedTabKey } from '../../lib/storage'
 import { refreshServers, servers$ } from '../../state/servers'
 import { loadServerSessions } from '../../state/sidebar'
 import { refreshRemoteSessions, refreshSessions, sessions$ } from '../../state/sessions'
@@ -15,6 +15,7 @@ import { SYSTEM_UI_THEME_ID, UI_THEMES } from '../../uiThemes'
 import {
   attachRemote,
   attachSession,
+  getActiveTab,
   getTabs,
   setActiveTabId,
   syncRemoteTabColors,
@@ -79,6 +80,9 @@ export function AppBootstrap() {
     restoredTabsOnce = true
 
     void (async () => {
+      // No tab has this ID, but new ones start with the last size reported.
+      const size = isAndroid() ? readStoredTerminalSize() : null
+      if (size) void ResizeTab('', size.cols, size.rows)
       const stored = readStoredTabsState()
       if (stored.tabs.length === 0) return
 
@@ -102,20 +106,21 @@ export function AppBootstrap() {
         }),
       )
 
-      for (const tab of stored.tabs) {
+      const available = stored.tabs.filter((tab) =>
+        tab.kind === 'session' ? localSessions.has(tab.sessionName) : remoteSessions.get(tab.serverName)?.has(tab.sessionName),
+      )
+      const shown = available.find((tab) => storedTabKey(tab) === stored.activeTabKey) ?? available[0]
+      for (const tab of available) {
         if (tab.kind === 'session') {
-          if (!localSessions.has(tab.sessionName)) continue
           await attachSession(tab.sessionName)
           continue
         }
 
-        const available = remoteSessions.get(tab.serverName)
-        if (!available?.has(tab.sessionName)) continue
-        await attachRemote(tab.serverName, tab.sessionName)
+        // Showing a session can zoom it, also for others who have it open.
+        await attachRemote(tab.serverName, tab.sessionName, tab === shown)
       }
 
-      if (!stored.activeTabKey) return
-      const activeTab = getTabs().find((tab) => tabStorageKey(tab) === stored.activeTabKey)
+      const activeTab = getTabs().find((tab) => tabStorageKey(tab) === stored.activeTabKey) ?? getActiveTab()
       if (activeTab) setActiveTabId(activeTab.id)
     })()
   }, [])

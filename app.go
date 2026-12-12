@@ -54,6 +54,7 @@ type App struct {
 	mu             sync.Mutex
 	tabs           map[string]*ptySession
 	tabSizes       map[string]terminalSize // most recent viewport, retained across a disconnect
+	lastSize       terminalSize            // of any tab, as they share one area
 	gen            uint64
 	passphrases    *passphraseRegistry
 	nativeSSH      nativeTransport
@@ -152,6 +153,15 @@ func sessionForClientTTY(listClientsOutput, tty string) string {
 	return ""
 }
 
+// expectedSize returns the size a tab had, or for a new one will most likely
+// get. Must be called with mu held.
+func (a *App) expectedSize(tabId string) terminalSize {
+	if size := a.tabSizes[tabId]; size.valid() {
+		return size
+	}
+	return a.lastSize
+}
+
 func (a *App) openTab(tabId, serverName string, watchPassphrase, expectTTYMarker bool, open func(context.Context, *ptySession, terminalSize) (terminalStream, string, int, error)) error {
 	ctx, cancel := context.WithCancel(a.sshContext())
 	a.mu.Lock()
@@ -165,7 +175,8 @@ func (a *App) openTab(tabId, serverName string, watchPassphrase, expectTTYMarker
 		ttyDone:         !expectTTYMarker,
 	}
 	a.tabs[tabId] = s
-	initialSize := a.tabSizes[tabId]
+	retained := a.tabSizes[tabId].valid()
+	initialSize := a.expectedSize(tabId)
 	a.mu.Unlock()
 	if old != nil {
 		a.stopTab(tabId, old)
@@ -182,7 +193,7 @@ func (a *App) openTab(tabId, serverName string, watchPassphrase, expectTTYMarker
 	}
 	if err != nil {
 		delete(a.tabs, tabId)
-		if !initialSize.valid() {
+		if !retained {
 			delete(a.tabSizes, tabId)
 		}
 		a.mu.Unlock()
@@ -228,6 +239,7 @@ func (a *App) ResizeTab(tabId string, cols, rows uint16) error {
 		return nil
 	}
 	a.mu.Lock()
+	a.lastSize = size
 	s := a.tabs[tabId]
 	if s != nil || a.tabSizes[tabId].valid() {
 		if a.tabSizes == nil {
