@@ -19,7 +19,7 @@ import { isAndroid } from '../../lib/platform'
 import { consumeTerminalModifiers, defaultTerminalModifiers, terminalKeySequence, type TerminalModifiers } from '../../lib/terminalKeys'
 import { forgetTabInput, writeTab } from '../../lib/tabInput'
 import { symbolFontFallback } from '../../lib/terminalFont'
-import { bindTerminalTouch } from '../../lib/terminalTouch'
+import { bindTerminalTouch, linesPerWheel } from '../../lib/terminalTouch'
 import { tmuxPrefixLabel, tmuxPrefixSequence } from '../../lib/tmuxPrefix'
 import { AndroidTerminalBar } from './AndroidTerminalBar'
 import { useTmuxWindows } from './useTmuxWindows'
@@ -275,7 +275,12 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
     terminal.open(hostRef.current)
 
     const pasteTarget = hostRef.current
-    const unbindTouch = android ? bindTerminalTouch(pasteTarget, terminal, (left) => tmuxRef.current.cyclePane(left)) : undefined
+    const touch = android ? bindTerminalTouch(
+      pasteTarget,
+      terminal,
+      () => linesPerWheel(tmuxRef.current.state?.windows.find((item) => item.active)?.command),
+      (left) => tmuxRef.current.cyclePane(left),
+    ) : undefined
     const onPaste = (event: ClipboardEvent) => {
       void handlePasteEvent(tabId, terminal, event)
     }
@@ -458,6 +463,7 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
     })
     let reconnectingStream = false
     const offClosed = EventsOn(`terminal:closed:${tabId}`, (clean: boolean) => {
+      touch?.stop()
       forgetTabInput(tabId)
       if (clean === false) reconnectingStream = true
       onClosedRef.current(clean ?? true)
@@ -502,7 +508,7 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
       disposed = true
       forgetTabInput(tabId)
       ro.disconnect()
-      unbindTouch?.()
+      touch?.dispose()
       if (android) pasteTarget.removeEventListener('input', onComposingInput, true)
       pasteTarget.removeEventListener('paste', onPaste, true)
       document.removeEventListener('mousedown', onDocMouseDown, true)
