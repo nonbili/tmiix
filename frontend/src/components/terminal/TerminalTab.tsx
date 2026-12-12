@@ -4,7 +4,7 @@ import { Terminal, type FontWeight } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { UnicodeGraphemesAddon } from '@xterm/addon-unicode-graphemes'
-import { GetSettings, PasteClipboardImage, PasteImageData, ResizeTab, WriteTab } from '../../../bindings/tmiix/app'
+import { GetSettings, PasteClipboardImage, PasteImageData, ResizeTab } from '../../../bindings/tmiix/app'
 import { ClipboardGetText, ClipboardSetText, EventsOn } from '../../lib/runtime'
 import { isMac, matchAction } from '../../lib/keybindings'
 import { getTheme } from '../../themes'
@@ -17,9 +17,12 @@ import { SidebarSectionMenu, type SectionMenuItem } from '../sidebar/SidebarSect
 
 import { isAndroid } from '../../lib/platform'
 import { consumeTerminalModifiers, defaultTerminalModifiers, terminalKeySequence, type TerminalModifiers } from '../../lib/terminalKeys'
+import { forgetTabInput, writeTab } from '../../lib/tabInput'
 import { symbolFontFallback } from '../../lib/terminalFont'
 import { bindTerminalTouch } from '../../lib/terminalTouch'
-import { AndroidTerminalKeys } from './AndroidTerminalKeys'
+import { tmuxPrefixLabel, tmuxPrefixSequence } from '../../lib/tmuxPrefix'
+import { AndroidTerminalBar } from './AndroidTerminalBar'
+import { useTmuxWindows } from './useTmuxWindows'
 
 const XTERM_SECONDARY_DA_RESPONSE = '[>0;276;0c'
 const ENABLE_WEBGL = !isMac
@@ -182,11 +185,10 @@ interface TerminalTabProps {
   tabId: string
   active: boolean
   themeId: string
-  keyboardVisible: boolean
   onClosed: (clean: boolean) => void
 }
 
-export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onClosed }: TerminalTabProps) {
+export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalTabProps) {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -232,6 +234,11 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
   // Mirrors when Sidebar renders the overlay.
   const editorHoldsFocus = !android && snippetEditorOpen && !sidebarCollapsed && sidebarView === 'snippets'
   const disconnected = tab.status === 'disconnected'
+  const tmux = useTmuxWindows(tab, android && active, () => termRef.current?.cols ?? 80)
+  const tmuxRef = useRef(tmux)
+  tmuxRef.current = tmux
+  // tmux's own default until the session has told us its prefix.
+  const tmuxPrefix = tmux.state && tmuxPrefixSequence(tmux.state.prefix) !== undefined ? tmux.state.prefix : 'C-b'
 
   useEffect(() => {
     if (!hostRef.current) return
@@ -268,7 +275,7 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
     terminal.open(hostRef.current)
 
     const pasteTarget = hostRef.current
-    const unbindTouch = android ? bindTerminalTouch(pasteTarget, terminal) : undefined
+    const unbindTouch = android ? bindTerminalTouch(pasteTarget, terminal, (left) => tmuxRef.current.cyclePane(left)) : undefined
     const onPaste = (event: ClipboardEvent) => {
       void handlePasteEvent(tabId, terminal, event)
     }
@@ -388,6 +395,7 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
       const current = modifiersRef.current
       if (!/^[ -~]$/.test(text)) return undefined
       if (current.ctrl === 'off' && !current.alt && !pendingTmuxKey.current) return undefined
+      if (pendingTmuxKey.current) tmuxRef.current.refreshSoon()
       pendingTmuxKey.current = false
       const data = terminalKeySequence(text, current, terminal.modes.applicationCursorKeysMode)
       setModifiers(consumeTerminalModifiers(current))
@@ -396,7 +404,7 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
 
     const data = terminal.onData((d) => {
       if (d === XTERM_SECONDARY_DA_RESPONSE) return
-      void WriteTab(tabId, android && !bypassModifiers.current ? mapTypedCharacter(d) ?? d : d)
+      writeTab(tabId, android && !bypassModifiers.current ? mapTypedCharacter(d) ?? d : d)
     })
 
     const onComposingInput = (event: Event) => {
@@ -411,7 +419,7 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
       event.stopPropagation()
       textarea.value = ''
       textarea.dispatchEvent(new CompositionEvent('compositionend'))
-      void WriteTab(tabId, data)
+      writeTab(tabId, data)
     }
     if (android) pasteTarget.addEventListener('input', onComposingInput, true)
 
@@ -450,6 +458,7 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
     })
     let reconnectingStream = false
     const offClosed = EventsOn(`terminal:closed:${tabId}`, (clean: boolean) => {
+      forgetTabInput(tabId)
       if (clean === false) reconnectingStream = true
       onClosedRef.current(clean ?? true)
     })
@@ -491,6 +500,7 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
 
     return () => {
       disposed = true
+      forgetTabInput(tabId)
       ro.disconnect()
       unbindTouch?.()
       if (android) pasteTarget.removeEventListener('input', onComposingInput, true)
@@ -641,7 +651,10 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
     const terminal = termRef.current
     if (!terminal) return
     const current = modifiersRef.current
-    const data = terminalKeySequence(key, current, terminal.modes.applicationCursorKeysMode)
+    const data = key === 'tmux'
+      ? tmuxPrefixSequence(tmuxPrefix) ?? '\x02'
+      : terminalKeySequence(key, current, terminal.modes.applicationCursorKeysMode)
+    if (pendingTmuxKey.current) tmux.refreshSoon()
     pendingTmuxKey.current = key === 'tmux'
     bypassModifiers.current = true
     try {
@@ -674,9 +687,13 @@ export function TerminalTab({ tab, tabId, active, themeId, keyboardVisible, onCl
         inert={disconnected}
         className={'terminal-host isolate overflow-hidden ' + (android ? 'relative flex-1 min-h-0 touch-none' : 'absolute inset-0')}
       />
-      {android && active && keyboardVisible && !overlayOpen && (
-        <AndroidTerminalKeys
+      {android && active && (
+        <AndroidTerminalBar
           disabled={disconnected || tab.status === 'reconnecting'}
+          windows={tmux.state?.windows ?? []}
+          onSelectWindow={tmux.selectWindow}
+          onToggleZoom={tmux.toggleZoom}
+          tmuxPrefix={tmuxPrefixLabel(tmuxPrefix)}
           modifiers={modifiers}
           setModifiers={setModifiers}
           sendKey={sendExtraKey}

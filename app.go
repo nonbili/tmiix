@@ -25,7 +25,11 @@ type ptySession struct {
 	// and are left for the terminal. Touched only by readTab.
 	authenticated bool
 	serverName    string
-	lineBuf       []byte
+	// server is what a remote tab connected to, even if the saved server was
+	// edited since. Guarded by App.mu.
+	server    *SSHServer
+	serverCtx context.Context // ends with the connection
+	lineBuf   []byte
 	// remoteTTY is the tty on the server, reported by the marker in
 	// remoteTTYReport. Guarded by App.mu; see DetectTabSession.
 	remoteTTY string

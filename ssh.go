@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -207,7 +208,7 @@ func (a *App) AttachRemoteSession(tabId, serverName, sessionName string) error {
 	if err != nil {
 		return err
 	}
-	return a.openRemoteTab(tabId, *s, remoteAttachCommand(sessionName))
+	return a.openRemoteTab(tabId, *s, remoteTabCommand(remoteAttachCommand(sessionName)))
 }
 
 func (a *App) KillRemoteSession(serverName, sessionName string) error {
@@ -259,18 +260,35 @@ func remoteAttachCommand(sessionName string) string {
 	return remoteCommand("/bin/sh", "-c", script, "sh", sessionName)
 }
 
+// remoteTabCommand undoes the zooms of the Android window bar when command ends.
+func remoteTabCommand(command string) string {
+	if runtime.GOOS != "android" {
+		return command
+	}
+	return unzoomAfter(command)
+}
+
+func unzoomAfter(command string) string {
+	return remoteCommand("/bin/sh", "-c", tmuxUnzoomScript, "sh", "/bin/sh", "-c", command)
+}
+
 func (a *App) OpenRemoteShell(tabId, serverName string) error {
 	s, err := a.findServer(serverName)
 	if err != nil {
 		return err
 	}
-	return a.openRemoteTab(tabId, *s, remoteShellScript)
+	return a.openRemoteTab(tabId, *s, remoteTabCommand(remoteShellScript))
 }
 
 func (a *App) openRemoteTab(tabID string, server SSHServer, command string) error {
 	transport := a.remoteTransport()
 	watchPassphrase := transport != &a.nativeSSH
 	return a.openTab(tabID, server.Name, watchPassphrase, true, func(ctx context.Context, size terminalSize) (terminalStream, string, int, error) {
+		a.mu.Lock()
+		if s := a.tabs[tabID]; s != nil {
+			s.server, s.serverCtx = &server, ctx
+		}
+		a.mu.Unlock()
 		stream, err := transport.open(ctx, server, command, tabID, size)
 		return stream, "", 0, err
 	})

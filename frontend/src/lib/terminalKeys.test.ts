@@ -18,7 +18,6 @@ describe('terminal extra keys', () => {
     expect(terminalKeySequence('Esc', defaultTerminalModifiers, false)).toBe('\x1b')
     expect(terminalKeySequence('Tab', defaultTerminalModifiers, false)).toBe('\t')
     expect(terminalKeySequence('|', defaultTerminalModifiers, false)).toBe('|')
-    expect(terminalKeySequence('tmux', alt, false)).toBe('\x02')
   })
 
   it('respects cursor mode and encodes modified arrows', () => {
@@ -26,6 +25,12 @@ describe('terminal extra keys', () => {
     expect(terminalKeySequence('Right', defaultTerminalModifiers, true)).toBe('\x1bOC')
     expect(terminalKeySequence('Left', ctrl, true)).toBe('\x1b[1;5D')
     expect(terminalKeySequence('Down', { ...ctrl, alt: true }, false)).toBe('\x1b[1;7B')
+  })
+
+  it('sends Enter and an interrupt', () => {
+    expect(terminalKeySequence('Enter', defaultTerminalModifiers, false)).toBe('\r')
+    expect(terminalKeySequence('Enter', { ctrl: 'off', alt: true }, false)).toBe('\x1b\r')
+    expect(terminalKeySequence('Interrupt', { ctrl: 'once', alt: true }, false)).toBe('\x03')
   })
 
   it('supports one-shot and double-tap lock', () => {

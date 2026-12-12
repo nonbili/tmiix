@@ -5,7 +5,6 @@ import {
   ListRunbooks,
   SaveRunbook,
   SaveSnippet,
-  WriteTab,
 } from '../../bindings/tmiix/app'
 import * as main from '../../bindings/tmiix/models'
 import { isAndroid } from '../lib/platform'
@@ -17,6 +16,7 @@ import {
   resolveSnippetRunTarget,
   snippetCommand,
 } from '../lib/snippets'
+import { writeTab } from '../lib/tabInput'
 import { getKnownServers } from './servers'
 import { getActiveTab, openLocalShell, openRemoteShell, tabs$ } from './tabs'
 import { showToast } from './toasts'
@@ -58,14 +58,14 @@ export async function runSnippet(snippet: main.Snippet) {
     const newTab = tabs$.items.peek().find((tab) => !before.has(tab.id))
     if (!newTab) return
     window.setTimeout(() => {
-      void WriteTab(newTab.id, command)
+      writeTab(newTab.id, command)
     }, 500)
     return
   }
 
   const activeTab = getActiveTab()
   if (!activeTab) return
-  await WriteTab(activeTab.id, command)
+  writeTab(activeTab.id, command)
 }
 
 // --- Runbook/snippet dialogs -------------------------------------------------

@@ -1,17 +1,24 @@
 import type { Terminal } from '@xterm/xterm'
 
-export function bindTerminalTouch(host: HTMLElement, terminal: Terminal) {
-  let gesture: { id: number; x: number; y: number; scrolling: boolean } | undefined
+export function bindTerminalTouch(host: HTMLElement, terminal: Terminal, onSwipe: (left: boolean) => void) {
+  let gesture: { id: number; x: number; y: number; scrolling: boolean; swiping: boolean } | undefined
 
   const start = (event: PointerEvent) => {
     if (!event.isPrimary || event.pointerType !== 'touch') return
-    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, scrolling: false }
+    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, scrolling: false, swiping: false }
   }
 
   const move = (event: PointerEvent) => {
     if (!gesture || gesture.id !== event.pointerId) return
+    if (gesture.swiping) return
     const delta = gesture.y - event.clientY
     if (!gesture.scrolling) {
+      const across = Math.abs(event.clientX - gesture.x)
+      if (across >= 16 && across > Math.abs(delta) * 2) {
+        gesture.swiping = true
+        host.setPointerCapture(event.pointerId)
+        return
+      }
       if (Math.abs(delta) < 8 || Math.abs(delta) <= Math.abs(event.clientX - gesture.x)) return
       gesture.scrolling = true
       host.setPointerCapture(event.pointerId)
@@ -39,6 +46,9 @@ export function bindTerminalTouch(host: HTMLElement, terminal: Terminal) {
 
   const end = (event: PointerEvent) => {
     if (!gesture || gesture.id !== event.pointerId) return
+    const across = event.clientX - gesture.x
+    if (event.type === 'pointerup' && gesture.swiping && Math.abs(across) >= 48 &&
+      Math.abs(across) > Math.abs(event.clientY - gesture.y)) onSwipe(across < 0)
     if (event.type === 'pointerup' && !gesture.scrolling &&
       Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 8) terminal.focus()
     gesture = undefined

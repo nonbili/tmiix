@@ -108,6 +108,15 @@ time** when typing the passphrase. Any face or fingerprint enrolled on the devic
 then unlocks the key, but its PIN, pattern or password does not. After a new one
 is enrolled, Tmiix asks for the passphrase again. Turn this off in **SSH keys**.
 
+The bar below the terminal has keys such as Tab, Enter and the arrows, which work
+without opening the keyboard; scroll it sideways for more. Double-tap **Ctrl** to
+lock it, or long press it to send Ctrl+C. In a tmux tab, the button at the start
+of the bar lists the windows, and a long press on it goes back to the last one.
+Swiping left or right on the terminal switches panes. On a phone-sized screen the
+active pane is zoomed to fill it; the button at the end of the bar shows all
+panes. tmux shares a zoom between its clients, so Tmiix undoes its own when the
+tab closes or the connection ends.
+
 Android keeps `servers.json` and `settings.toml` under the app's private
 `files/` directory, with private keys and `known_hosts` under `files/ssh/`.
 Debug builds can also be provisioned with `adb shell run-as jp.nonbili.tmiix`.
