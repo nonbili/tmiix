@@ -275,6 +275,7 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 		filepath.Join(sshDir, "id_ed25519"),
 		filepath.Join(sshDir, "id_ecdsa"),
 		filepath.Join(sshDir, "id_rsa"),
+		filepath.Join(sshDir, "id_mldsa44_ed25519"),
 	}
 	explicit := server.IdentityFile != "" && !strings.EqualFold(server.IdentityFile, "none")
 	if explicit {

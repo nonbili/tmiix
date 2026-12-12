@@ -47,7 +47,7 @@ func openSSHKeyComment(data []byte) string {
 	switch payload.Type {
 	case ssh.KeyAlgoRSA:
 		fields = 6
-	case ssh.KeyAlgoED25519:
+	case ssh.KeyAlgoED25519, ssh.KeyAlgoMLDSA44Ed25519:
 		fields = 2
 	case ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521:
 		fields = 3
