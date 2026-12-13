@@ -66,6 +66,18 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.1.5" date="2026-12-13">
+      <description>
+        <ul>
+          <li>Native SSH backend with SSH key management, host trust prompt and known hosts</li>
+          <li>Support ssh-mldsa44-ed25519 keys</li>
+          <li>Clearer SSH connection errors and more reliable reconnects</li>
+          <li>Open the snippet editor beside the sidebar</li>
+          <li>Keep terminal focus after dialogs, clicks and drags</li>
+          <li>Migrate to Wails v3.1.0</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.4" date="2026-09-07">
       <description>
         <ul>

@@ -1,0 +1,9 @@
+- ssh: native SSH backend with SSH key management, host trust prompt and known hosts
+- ssh: support ssh-mldsa44-ed25519 keys
+- ssh: use the only SSH key by default and show clear connection errors
+- ssh: wait for the remote to be ready when reconnecting, and close a shell tab when its shell exits with an error
+- snippets: open the snippet editor as a resizable overlay beside the sidebar
+- snippets: trim saved snippet whitespace and fix line continuations
+- terminal: keep focus after dialogs, clicks and drags, and only forward mouse drags that start in the terminal
+- fix: blank active terminal after reordering tabs
+- desktop: migrate to Wails v3.1.0
