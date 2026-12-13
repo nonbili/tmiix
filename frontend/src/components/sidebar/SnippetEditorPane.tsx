@@ -2,7 +2,7 @@ import { errorMessage } from '../../lib/errors'
 import { useValue } from '@legendapp/state/react'
 import { ArrowLeft, Play } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { isAndroid } from '../../lib/platform'
+import { isMobile } from '../../lib/platform'
 import { canSaveNewTabTarget, defaultNewTabTarget, formatInheritedTabLabel } from '../../lib/snippets'
 import { getKnownServers, servers$ } from '../../state/servers'
 import {
@@ -30,7 +30,7 @@ export function SnippetEditorPane() {
   const [saving, setSaving] = useState(false)
   const [running, setRunning] = useState(false)
 
-  const android = isAndroid()
+  const android = isMobile()
   const isEdit = state.oldName !== null
   const knownServers = useMemo(() => getKnownServers(), [servers, configHosts])
   const defaults = getRunbookDefaults(state.runbook)

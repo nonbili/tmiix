@@ -40,7 +40,7 @@ describe('resolveSnippetRunTarget', () => {
     expect(resolveSnippetRunTarget('new-tab', '  prod  ', true)).toEqual({ kind: 'remote', target: 'prod' })
   })
 
-  it('resolves empty new-tab target to local on desktop and local-unavailable on Android', () => {
+  it('resolves empty new-tab target to local on desktop and local-unavailable on mobile', () => {
     expect(resolveSnippetRunTarget('new-tab', '', false)).toEqual({ kind: 'local' })
     expect(resolveSnippetRunTarget('new-tab', '   ', false)).toEqual({ kind: 'local' })
     expect(resolveSnippetRunTarget('new-tab', '', true)).toEqual({ kind: 'local-unavailable' })
@@ -88,10 +88,10 @@ describe('formatInheritedTabLabel', () => {
     expect(formatInheritedTabLabel({ tab: 'new-tab', target: 'prod' }, true)).toBe('New tab: prod')
   })
 
-  it('marks Local as unavailable on Android', () => {
+  it('marks Local as unavailable on mobile', () => {
     expect(formatInheritedTabLabel({ tab: 'new-tab', target: '' }, false)).toBe('New tab: Local')
     expect(formatInheritedTabLabel({ tab: 'new-tab', target: '' }, true)).toBe(
-      'New tab: Local (unavailable on Android)',
+      'New tab: Local (unavailable on mobile)',
     )
   })
 })

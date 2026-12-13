@@ -1,0 +1,128 @@
+version: '3'
+
+# Device builds sign with the newest Xcode development profile that covers
+# APP_ID (or a team wildcard) and the device. Let Xcode create one by building
+# any app for the device with automatic signing, or pass PROVISIONING_PROFILE
+# and CODESIGN_IDENTITY.
+
+vars:
+  APP_ID: '{{.APP_ID | default "jp.nonbili.tmiix"}}'
+  TEAM_ID: '{{.TEAM_ID | default "NXW8RMPV8L"}}'
+  MIN_IOS_VERSION: '16.0'
+  OUT_DIR: build/ios/.generated
+  PRODUCTION: '{{.PRODUCTION | default "false"}}'
+  GO_TAGS: '{{if eq .PRODUCTION "true"}}production{{else}}dev{{end}},ios'
+
+tasks:
+  build:
+    summary: Build the iOS app bundle (IOS_PLATFORM=device|simulator)
+    vars:
+      IOS_PLATFORM: '{{.IOS_PLATFORM | default "device"}}'
+    cmds:
+      - task: :common:install:frontend
+      - task: generate:bindings
+        vars: { IOS_PLATFORM: '{{.IOS_PLATFORM}}' }
+      - task: :common:build:frontend
+      - task: compile
+        vars: { IOS_PLATFORM: '{{.IOS_PLATFORM}}' }
+      - task: bundle
+        vars: { IOS_PLATFORM: '{{.IOS_PLATFORM}}' }
+
+  generate:bindings:
+    internal: true
+    vars:
+      IOS_SDK: '{{if eq .IOS_PLATFORM "device"}}iphoneos{{else}}iphonesimulator{{end}}'
+      IOS_TARGET: 'arm64-apple-ios{{.MIN_IOS_VERSION}}{{if ne .IOS_PLATFORM "device"}}-simulator{{end}}'
+      IOS_MIN_FLAG: '{{if eq .IOS_PLATFORM "device"}}-miphoneos{{else}}-mios-simulator{{end}}-version-min={{.MIN_IOS_VERSION}}'
+      SDK_PATH:
+        sh: xcrun --sdk {{.IOS_SDK}} --show-sdk-path
+    env:
+      GOOS: ios
+      GOARCH: arm64
+      CGO_ENABLED: 1
+      CGO_CFLAGS: '-isysroot {{.SDK_PATH}} -target {{.IOS_TARGET}} {{.IOS_MIN_FLAG}}'
+      CGO_LDFLAGS: '-isysroot {{.SDK_PATH}} -target {{.IOS_TARGET}}'
+    cmds:
+      - wails3 generate bindings -ts -f '-tags {{.GO_TAGS}}' -clean=true
+
+  compile:
+    internal: true
+    vars:
+      IOS_SDK: '{{if eq .IOS_PLATFORM "device"}}iphoneos{{else}}iphonesimulator{{end}}'
+      IOS_TARGET: 'arm64-apple-ios{{.MIN_IOS_VERSION}}{{if ne .IOS_PLATFORM "device"}}-simulator{{end}}'
+      IOS_MIN_FLAG: '{{if eq .IOS_PLATFORM "device"}}-miphoneos{{else}}-mios-simulator{{end}}-version-min={{.MIN_IOS_VERSION}}'
+      SDK_PATH:
+        sh: xcrun --sdk {{.IOS_SDK}} --show-sdk-path
+      DIR: '{{.OUT_DIR}}/{{.IOS_SDK}}'
+    env:
+      GOOS: ios
+      GOARCH: arm64
+      CGO_ENABLED: 1
+      CGO_CFLAGS: '-isysroot {{.SDK_PATH}} -target {{.IOS_TARGET}} {{.IOS_MIN_FLAG}}'
+      CGO_LDFLAGS: '-isysroot {{.SDK_PATH}} -target {{.IOS_TARGET}}'
+    cmds:
+      - mkdir -p {{.DIR}}
+      - go build -buildmode=c-archive -tags {{.GO_TAGS}} -buildvcs=false {{if eq .PRODUCTION "true"}}-trimpath -ldflags="-s -w"{{end}} -o {{.DIR}}/{{.APP_NAME}}.a .
+      - >-
+        xcrun -sdk {{.IOS_SDK}} clang -target {{.IOS_TARGET}} -isysroot {{.SDK_PATH}} -fobjc-arc
+        -framework Foundation -framework UIKit -framework WebKit -framework Security
+        -framework CoreFoundation -framework UniformTypeIdentifiers -framework LocalAuthentication
+        -framework UserNotifications -framework AVFoundation -framework CoreLocation
+        -framework CoreMotion -framework SystemConfiguration -lresolv
+        -o {{.DIR}}/{{.APP_NAME}} build/ios/main.m -Wl,-force_load,{{.DIR}}/{{.APP_NAME}}.a
+
+  bundle:
+    internal: true
+    vars:
+      IOS_SDK: '{{if eq .IOS_PLATFORM "device"}}iphoneos{{else}}iphonesimulator{{end}}'
+      PLATFORM_NAME: '{{if eq .IOS_PLATFORM "device"}}iPhoneOS{{else}}iPhoneSimulator{{end}}'
+      DIR: '{{.OUT_DIR}}/{{.IOS_SDK}}'
+      APP_BUNDLE: '{{.DIR}}/{{.APP_NAME}}.app'
+      VERSION:
+        sh: >-
+          sed -n 's/^  version: "\(.*\)"/\1/p' build/config.yml
+    cmds:
+      - rm -rf {{.APP_BUNDLE}}
+      - mkdir -p {{.APP_BUNDLE}}
+      - cp {{.DIR}}/{{.APP_NAME}} {{.APP_BUNDLE}}/
+      - >-
+        sed -e 's/APP_VERSION/{{.VERSION}}/g' -e 's/APP_ID/{{.APP_ID}}/g' -e 's/MIN_IOS_VERSION/{{.MIN_IOS_VERSION}}/g'
+        -e 's/PLATFORM_NAME/{{.PLATFORM_NAME}}/g' build/ios/Info.plist > {{.APP_BUNDLE}}/Info.plist
+      - xcrun ibtool --compile {{.APP_BUNDLE}}/LaunchScreen.storyboardc --minimum-deployment-target {{.MIN_IOS_VERSION}} --target-device iphone --target-device ipad build/ios/LaunchScreen.storyboard
+      - >-
+        xcrun actool --compile {{.APP_BUNDLE}} --app-icon AppIcon --platform {{.IOS_SDK}}
+        --minimum-deployment-target {{.MIN_IOS_VERSION}} --target-device iphone --target-device ipad
+        --output-partial-info-plist {{.DIR}}/assets.plist build/ios/Assets.xcassets > /dev/null
+      - /usr/libexec/PlistBuddy -c "Merge {{.DIR}}/assets.plist" {{.APP_BUNDLE}}/Info.plist
+      - >-
+        build/ios/scripts/sign.sh {{.APP_BUNDLE}} {{.IOS_PLATFORM}} {{.APP_ID}} {{.TEAM_ID}}
+        '{{.DEVICE_ID}}' '{{.PROVISIONING_PROFILE}}' '{{.CODESIGN_IDENTITY}}'
+
+  run:device:
+    summary: Build, install and launch on a connected device (DEVICE_ID from `xcrun devicectl list devices`)
+    cmds:
+      - task: build
+        vars: { IOS_PLATFORM: device }
+      - task: install:device
+
+  install:device:
+    summary: Install and launch the last device build
+    vars:
+      DEVICE:
+        sh: >-
+          [ -n "{{.DEVICE_ID}}" ] && echo "{{.DEVICE_ID}}" ||
+          xcrun devicectl list devices --hide-headers 2>/dev/null | awk '/available/ && /physical/ {for (i = 1; i <= NF; i++) if ($i ~ /^[0-9A-F-]{24,}$/ || $i ~ /^[0-9a-f]{40}$/) {print $i; exit}}'
+    preconditions:
+      - sh: '[ -n "{{.DEVICE}}" ]'
+        msg: 'No available device. Connect and unlock it, or pass DEVICE_ID (see: xcrun devicectl list devices)'
+    cmds:
+      - xcrun devicectl device install app --device {{.DEVICE}} {{.OUT_DIR}}/iphoneos/{{.APP_NAME}}.app
+      - xcrun devicectl device process launch --terminate-existing --device {{.DEVICE}} {{.APP_ID}}
+
+  run:simulator:
+    summary: Build, install and launch on the booted simulator
+    cmds:
+      - task: build
+        vars: { IOS_PLATFORM: simulator }
+      - xcrun simctl install booted {{.OUT_DIR}}/iphonesimulator/{{.APP_NAME}}.app
+      - xcrun simctl launch --terminate-running-process booted {{.APP_ID}}

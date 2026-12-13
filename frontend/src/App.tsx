@@ -1,4 +1,4 @@
-import { isAndroid } from './lib/platform'
+import { isMobile } from './lib/platform'
 import { AppAutoLock } from './components/app/AppAutoLock'
 import { AppBootstrap } from './components/app/AppBootstrap'
 import { AppFileDrop } from './components/app/AppFileDrop'
@@ -30,7 +30,7 @@ function App() {
       <AppHotkeys />
       <TopBar />
 
-      <div className={'relative grid grid-cols-[auto_1fr] min-h-0 overflow-hidden' + (isAndroid() ? ' android-workspace' : '')}>
+      <div className={'relative grid grid-cols-[auto_1fr] min-h-0 overflow-hidden' + (isMobile() ? ' android-workspace' : '')}>
         <Sidebar />
         <TerminalWorkspace />
       </div>
@@ -44,10 +44,10 @@ function App() {
       <AskpassDialog />
       <ConfirmDialog />
       <AboutDialog />
-      {isAndroid() ? <KeyRowDialog /> : <ShortcutsDialog />}
+      {isMobile() ? <KeyRowDialog /> : <ShortcutsDialog />}
       <RunbookDialog />
       <Toaster />
-      {isAndroid() && <AppAutoLock />}
+      {isMobile() && <AppAutoLock />}
     </div>
   )
 }

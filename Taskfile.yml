@@ -2,6 +2,7 @@ version: '3'
 
 includes:
   android: ./build/android/Taskfile.yml
+  ios: ./build/ios/Taskfile.yml
 
 vars:
   APP_NAME: tmiix

@@ -1,7 +1,7 @@
 import { loadSSHKeyCapability } from '../../state/sshKeys'
 import { useValue } from '@legendapp/state/react'
 import { useEffect } from 'react'
-import { isAndroid } from '../../lib/platform'
+import { isMobile } from '../../lib/platform'
 import { GetSettings, IsTmuxAvailable, ResizeTab } from '../../../bindings/tmiix/app'
 import { hasStoredThemeId, hasStoredUIThemeId, readStoredTabsState, readStoredTerminalSize, storedTabKey } from '../../lib/storage'
 import { refreshServers, servers$ } from '../../state/servers'
@@ -42,7 +42,7 @@ export function AppBootstrap() {
         if (server.autoConnect) void loadServerSessions(server.name, { prompt: false, silent: true })
       }
     })()
-    if (!isAndroid() && !tmuxCheckedOnce) {
+    if (!isMobile() && !tmuxCheckedOnce) {
       tmuxCheckedOnce = true
       void IsTmuxAvailable()
         .then((ok) => {
@@ -81,7 +81,7 @@ export function AppBootstrap() {
 
     void (async () => {
       // No tab has this ID, but new ones start with the last size reported.
-      const size = isAndroid() ? readStoredTerminalSize() : null
+      const size = isMobile() ? readStoredTerminalSize() : null
       if (size) void ResizeTab('', size.cols, size.rows)
       const stored = readStoredTabsState()
       if (stored.tabs.length === 0) return
@@ -141,7 +141,7 @@ export function AppBootstrap() {
     }
 
     const start = () => {
-      if (!isAndroid() && localInterval === null) {
+      if (!isMobile() && localInterval === null) {
         void refreshSessions()
         localInterval = window.setInterval(() => void refreshSessions(), 5000)
       }

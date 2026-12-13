@@ -1,7 +1,7 @@
 import { useValue } from '@legendapp/state/react'
 import { useEffect } from 'react'
 import { WindowFullscreen, WindowIsFullscreen, WindowUnfullscreen } from '../../lib/runtime'
-import { isAndroid } from '../../lib/platform'
+import { isMobile } from '../../lib/platform'
 import { matchAction } from '../../lib/keybindings'
 import { sessionMatchRank } from '../../lib/search'
 import { servers$ } from '../../state/servers'
@@ -47,7 +47,7 @@ function getCommandPaletteItemCount(mode: 'root' | 'theme' | 'ui-theme' | 'snipp
     if (!normalizedQuery) return entries.length
     return entries.filter((entry) => sessionMatchRank(entry, normalizedQuery) !== null).length
   } else {
-    items = getRootCommandItems(isAndroid())
+    items = getRootCommandItems(isMobile())
   }
   return filterCommandItems(items, query).length
 }
@@ -136,7 +136,7 @@ export function AppHotkeys() {
         return
       }
       if (action === 'window.fullscreen') {
-        if (isAndroid()) return
+        if (isMobile()) return
         event.preventDefault()
         event.stopPropagation()
         void WindowIsFullscreen().then((isFullscreen) => {

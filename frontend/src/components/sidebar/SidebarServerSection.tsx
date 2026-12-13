@@ -1,5 +1,5 @@
 import { sshKeys$ } from '../../state/sshKeys'
-import { isAndroid } from '../../lib/platform'
+import { isMobile } from '../../lib/platform'
 import { useValue } from '@legendapp/state/react'
 import { Pencil, RefreshCw } from 'lucide-react'
 import * as main from '../../../bindings/tmiix/models'
@@ -116,7 +116,7 @@ export function SidebarServerSection({ server }: SidebarServerSectionProps) {
         }
         rightSlot={
           connected || nativeSSH ? (
-            <div className={nativeSSH && isAndroid() ? 'flex items-center gap-1' : 'flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-[120ms]'}>
+            <div className={nativeSSH && isMobile() ? 'flex items-center gap-1' : 'flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-[120ms]'}>
               {nativeSSH && <IconButton icon={<Pencil size={13} />} title="Edit server" size={18} onClick={(e) => {
                 e.stopPropagation()
                 sshKeys$.serverEditor.set({ server })

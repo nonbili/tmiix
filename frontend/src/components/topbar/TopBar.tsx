@@ -20,8 +20,11 @@ import { restrictToHorizontalAxis } from '@dnd-kit/modifiers'
 import { CSS } from '@dnd-kit/utilities'
 import { PanelLeftClose, PanelLeftOpen, Plus, X } from 'lucide-react'
 import { WindowIsFullscreen } from '../../lib/runtime'
-import { isAndroid } from '../../lib/platform'
+import { isMobile } from '../../lib/platform'
 import { isMac } from '../../lib/keybindings'
+
+// Only the macOS window has traffic lights to make room for and a title bar to drag.
+const macWindow = isMac && !isMobile()
 import { useContextMenu } from '../../lib/useContextMenu'
 import { pickAndUploadFiles } from '../../lib/upload'
 import {
@@ -79,7 +82,7 @@ function tabMenuItems(tab: Tab, idx: number, tabCount: number, onClose: (id: str
 }
 
 function SortableTab({ tab, idx, tabCount, active, onClose, onSelect }: SortableTabProps) {
-  const android = isAndroid()
+  const android = isMobile()
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: tab.id,
     disabled: android,
@@ -176,7 +179,7 @@ export function TopBar() {
   const tabs = useValue(tabs$.items)
   const activeTabId = useValue(tabs$.activeTabId)
   const [fullscreen, setFullscreen] = useState(false)
-  const android = isAndroid()
+  const android = isMobile()
   const tabStripRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -211,7 +214,7 @@ export function TopBar() {
   }
 
   useEffect(() => {
-    if (!isMac) return
+    if (!macWindow) return
 
     let cancelled = false
     const refreshFullscreen = () => {
@@ -257,13 +260,13 @@ export function TopBar() {
   return (
     <header
       className={`flex gap-1 bg-surface/95 ${android ? 'min-w-0' : ''} border-b border-border select-none rounded-none ${
-        isMac && !fullscreen ? 'h-9 items-center pl-[92px] pr-1' : 'h-9 items-center px-1'
+        macWindow && !fullscreen ? 'h-9 items-center pl-[92px] pr-1' : 'h-9 items-center px-1'
       }`}
-      style={isMac ? ({ '--wails-draggable': 'drag' } as any) : undefined}
+      style={macWindow ? ({ '--wails-draggable': 'drag' } as any) : undefined}
     >
       <button
         className="w-7 h-7 text-foreground-muted hover:text-foreground-strong hover:bg-elevated hover:border-border inline-flex items-center justify-center rounded-[6px] border border-transparent shrink-0 transform-gpu transition-colors"
-        style={isMac ? ({ '--wails-draggable': 'no-drag' } as any) : undefined}
+        style={macWindow ? ({ '--wails-draggable': 'no-drag' } as any) : undefined}
         onClick={toggleSidebar}
         title={sidebarCollapsed ? 'Show sidebar (Ctrl+\\)' : 'Hide sidebar (Ctrl+\\)'}
         aria-label={sidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'}
@@ -275,7 +278,7 @@ export function TopBar() {
       <div
         ref={tabStripRef}
         className={'flex items-center gap-0.5 min-w-0 overflow-x-auto flex-1' + (android ? ' touch-pan-x [scrollbar-width:none]' : '')}
-        style={isMac ? ({ '--wails-draggable': 'drag' } as any) : undefined}
+        style={macWindow ? ({ '--wails-draggable': 'drag' } as any) : undefined}
       >
         <DndContext
           sensors={sensors}

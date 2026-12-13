@@ -7,7 +7,7 @@ import {
   ShareSSHPublicKey,
 } from '../../../bindings/tmiix/app'
 import type { SSHKeyInfo } from '../../../bindings/tmiix/models'
-import { isAndroid } from '../../lib/platform'
+import { isMobile } from '../../lib/platform'
 import { ClipboardGetText, ClipboardSetText } from '../../lib/runtime'
 import { sshKeyTypeLabel } from '../../lib/sshKeyType'
 import { refreshSSHKeys, sshKeys$ } from '../../state/sshKeys'
@@ -41,7 +41,7 @@ export function SSHKeyManager() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   // Fingers need larger targets than a mouse pointer.
-  const android = isAndroid()
+  const android = isMobile()
   const buttonClass = `inline-flex items-center justify-center gap-1.5 disabled:opacity-50 ${android ? 'h-10! px-3.5! text-[13px]!' : 'h-8!'}`
   const iconSize = android ? 40 : 30
 

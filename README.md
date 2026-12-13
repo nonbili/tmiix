@@ -70,6 +70,16 @@ On macOS, the build produces `build/bin/tmiix.app`.
 
 Run tests with `go test -tags gtk3 ./...` and `cd frontend && bun test`.
 
+## iOS debug build
+
+Tmiix on iOS and iPadOS connects to remote SSH servers. With Xcode installed and
+a development provisioning profile for the app id (or a team wildcard) that
+lists the device, run:
+
+```sh
+DEVICE_ID=<udid> wails3 task ios:run:device
+```
+
 ## Android debug build
 
 Tmiix on Android connects to remote SSH servers. Install the Android SDK

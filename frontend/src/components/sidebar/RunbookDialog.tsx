@@ -1,7 +1,7 @@
 import { errorMessage } from '../../lib/errors'
 import { useValue } from '@legendapp/state/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { isAndroid } from '../../lib/platform'
+import { isMobile } from '../../lib/platform'
 import { canSaveNewTabTarget, defaultNewTabTarget } from '../../lib/snippets'
 import { getKnownServers, servers$ } from '../../state/servers'
 import { closeRunbookDialog, runbookDialog$, saveRunbookDialog } from '../../state/snippets'
@@ -16,7 +16,7 @@ export function RunbookDialog() {
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const nameRef = useRef<HTMLInputElement | null>(null)
-  const android = isAndroid()
+  const android = isMobile()
   const knownServers = useMemo(() => getKnownServers(), [servers, configHosts])
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { isAndroid } from './platform'
+import { isMobile } from './platform'
 
 const SYMBOLS = '"Tmiix Symbols"'
 
@@ -6,7 +6,7 @@ const SYMBOLS = '"Tmiix Symbols"'
 // returns the family to add after the terminal font, which fills in those only.
 // It is loaded first, because the terminal keeps the glyphs it has drawn.
 export async function symbolFontFallback(): Promise<string> {
-  if (!isAndroid()) return ''
+  if (!isMobile()) return ''
   try {
     const loaded = await document.fonts.load(`13px ${SYMBOLS}`, '⏵')
     return loaded.length > 0 ? `, ${SYMBOLS}` : ''

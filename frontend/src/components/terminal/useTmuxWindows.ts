@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CycleTmuxPane, GetTmuxState, SelectTmuxWindow, SetTmuxZoom } from '../../../bindings/tmiix/app'
 import type { TmuxState } from '../../../bindings/tmiix/models'
-import { isAndroid } from '../../lib/platform'
+import { isMobile } from '../../lib/platform'
 import { EventsOn } from '../../lib/runtime'
 import { holdTabInput } from '../../lib/tabInput'
 import type { Tab } from '../../types'
@@ -24,7 +24,7 @@ export function useTmuxWindows(tab: Tab, enabled: boolean, columns: () => number
   const refreshTimer = useRef<number | undefined>(undefined)
 
   const { id, serverName, sessionName } = tab
-  const attached = isAndroid() && ready && tab.kind === 'remote' && !!serverName && !!sessionName && (tab.status ?? 'connected') === 'connected'
+  const attached = isMobile() && ready && tab.kind === 'remote' && !!serverName && !!sessionName && (tab.status ?? 'connected') === 'connected'
 
   useEffect(() => {
     const offReady = EventsOn(`terminal:ready:${id}`, () => setReady(true))

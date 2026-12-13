@@ -1,7 +1,7 @@
 import { useValue } from '@legendapp/state/react'
 import { FolderOpen, Plus, RefreshCw } from 'lucide-react'
 import { OpenSnippetsDir } from '../../../bindings/tmiix/app'
-import { isAndroid } from '../../lib/platform'
+import { isMobile } from '../../lib/platform'
 import { openCreateRunbookDialog, refreshSnippets, snippetEditor$, snippets$ } from '../../state/snippets'
 import { IconButton } from '../button/IconButton'
 import { SidebarRunbookSection } from './SidebarRunbookSection'
@@ -13,7 +13,7 @@ export function SidebarSnippetsSection() {
 
   // On Android the drawer is already most of the screen, so the editor replaces
   // the list there. On desktop it opens as an overlay beside the sidebar.
-  if (editorOpen && isAndroid()) {
+  if (editorOpen && isMobile()) {
     return <SnippetEditorPane />
   }
 
@@ -36,7 +36,7 @@ export function SidebarSnippetsSection() {
             className="text-foreground-subtle hover:text-foreground"
             onClick={() => void refreshSnippets()}
           />
-          {!isAndroid() && (
+          {!isMobile() && (
             <IconButton
               icon={<FolderOpen size={14} strokeWidth={1.7} />}
               title="Show in folder"

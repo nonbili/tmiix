@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"syscall"
@@ -221,8 +220,8 @@ func (a *App) AttachRemoteSession(tabId, serverName, sessionName string, inView 
 	a.mu.Lock()
 	size := a.expectedSize(tabId)
 	a.mu.Unlock()
-	// Only Android tabs undo the zoom when they end; see remoteTabCommand.
-	zoom := runtime.GOOS == "android" && inView && size.valid() && size.cols < zoomBelowColumns
+	// Only mobile tabs undo the zoom when they end; see remoteTabCommand.
+	zoom := isMobilePlatform && inView && size.valid() && size.cols < zoomBelowColumns
 	return a.openRemoteTab(tabId, *s, remoteTabCommand(remoteAttachCommand(sessionName, zoom)), false)
 }
 
@@ -275,9 +274,9 @@ func remoteAttachCommand(sessionName string, zoom bool) string {
 	return remoteCommand("/bin/sh", "-c", script, "sh", sessionName, zoomArg(zoom))
 }
 
-// remoteTabCommand undoes the zooms of the Android window bar when command ends.
+// remoteTabCommand undoes the zooms of the mobile window bar when command ends.
 func remoteTabCommand(command string) string {
-	if runtime.GOOS != "android" {
+	if !isMobilePlatform {
 		return command
 	}
 	return unzoomAfter(command)

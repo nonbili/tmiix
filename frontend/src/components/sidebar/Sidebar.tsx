@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { FileCode2, Terminal } from 'lucide-react'
-import { isAndroid } from '../../lib/platform'
+import { isMobile } from '../../lib/platform'
 import { useContextMenu } from '../../lib/useContextMenu'
 import { getKnownServers, servers$ } from '../../state/servers'
 import { addServerFromCommand, revealServer } from '../../state/sidebar'
@@ -17,7 +17,7 @@ export function Sidebar() {
   const collapsed = useValue(ui$.sidebarCollapsed)
   const view = useValue(ui$.sidebarView)
   const width = useValue(ui$.sidebarWidth)
-  const android = isAndroid()
+  const android = isMobile()
   const swipeStart = useRef<{ x: number; y: number } | undefined>(undefined)
   const closeDrawer = () => ui$.sidebarCollapsed.set(true)
 
@@ -81,9 +81,9 @@ export function Sidebar() {
       >
         {view === 'sessions' ? (
           <>
-            {!isAndroid() && <SidebarLocalHeader />}
+            {!isMobile() && <SidebarLocalHeader />}
             <div className="flex-1 overflow-auto" onContextMenu={menu.onContextMenu}>
-              {!isAndroid() && <SidebarLocalSessions />}
+              {!isMobile() && <SidebarLocalSessions />}
 
               <div data-section="servers">
                 {servers.map((srv) => (

@@ -24,3 +24,4 @@ package.json.md5
 /build/android/app/src/main/jniLibs/
 /build/android/.generated/
 /build/android/local.properties
+/build/ios/.generated/

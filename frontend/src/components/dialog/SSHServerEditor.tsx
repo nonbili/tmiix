@@ -1,5 +1,5 @@
 import { errorMessage } from '../../lib/errors'
-import { isAndroid } from '../../lib/platform'
+import { isMobile } from '../../lib/platform'
 import { defaultSSHKeyName, selectedSSHIdentity } from '../../lib/sshIdentity'
 import { useEffect, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
@@ -28,13 +28,13 @@ export function SSHServerEditor() {
 
   const close = () => { if (!busy) sshKeys$.serverEditor.set(null) }
   const identity = server.identityFile ?? ''
-  const defaultKey = isAndroid() ? defaultSSHKeyName(keys) : undefined
-  const selected = selectedSSHIdentity(identity, keys, isAndroid())
+  const defaultKey = isMobile() ? defaultSSHKeyName(keys) : undefined
+  const selected = selectedSSHIdentity(identity, keys, isMobile())
 
   const save = async () => {
     const host = server.host.trim()
     const name = server.name.trim() || host
-    if (isAndroid() && !server.user?.trim()) {
+    if (isMobile() && !server.user?.trim()) {
       setError('Enter the SSH username.')
       return
     }

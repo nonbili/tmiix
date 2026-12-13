@@ -10,7 +10,7 @@ export function snippetCommand(body: string): string {
 }
 
 export const LOCAL_SHELL_UNAVAILABLE_ANDROID_MESSAGE =
-  'Local shells are not available on Android. Pick an SSH server target for this snippet.'
+  'Local shells are not available on mobile. Pick an SSH server target for this snippet.'
 
 export type SnippetRunTarget =
   | { kind: 'current-tab' }
@@ -48,5 +48,5 @@ export function formatInheritedTabLabel(
   if (defaults.tab !== 'new-tab') return 'Current tab'
   const target = defaults.target.trim()
   if (target) return `New tab: ${target}`
-  return android ? 'New tab: Local (unavailable on Android)' : 'New tab: Local'
+  return android ? 'New tab: Local (unavailable on mobile)' : 'New tab: Local'
 }

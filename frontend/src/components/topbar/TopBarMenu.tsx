@@ -8,7 +8,7 @@ import { OpenSettingsFile } from '../../../bindings/tmiix/app'
 import { openAbout, openCommandPalette, openRemotePalette, openShortcuts } from '../../state/ui'
 import { showToast } from '../../state/toasts'
 import { reloadSettings } from '../../lib/reloadSettings'
-import { isAndroid } from '../../lib/platform'
+import { isMobile } from '../../lib/platform'
 import { openKeyRowEditor } from '../../state/keyRow'
 import { lockNow } from '../../state/lock'
 import { IconButton } from '../button/IconButton'
@@ -34,7 +34,7 @@ function MenuItem({ icon, label, onClick }: MenuItemProps) {
 
 export function TopBarMenu() {
   const nativeSSH = useValue(sshKeys$.enabled)
-  const android = isAndroid()
+  const android = isMobile()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement | null>(null)
 

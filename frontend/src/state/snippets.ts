@@ -7,7 +7,7 @@ import {
   SaveSnippet,
 } from '../../bindings/tmiix/app'
 import * as main from '../../bindings/tmiix/models'
-import { isAndroid } from '../lib/platform'
+import { isMobile } from '../lib/platform'
 import {
   canSaveNewTabTarget,
   defaultNewTabTarget,
@@ -41,7 +41,7 @@ export function toggleRunbook(name: string) {
 
 export async function runSnippet(snippet: main.Snippet) {
   const command = snippetCommand(snippet.body)
-  const resolved = resolveSnippetRunTarget(snippet.tab, snippet.target ?? '', isAndroid())
+  const resolved = resolveSnippetRunTarget(snippet.tab, snippet.target ?? '', isMobile())
 
   if (resolved.kind === 'local-unavailable') {
     showToast('error', LOCAL_SHELL_UNAVAILABLE_ANDROID_MESSAGE)
@@ -116,7 +116,7 @@ export function openCreateRunbookDialog() {
   const target = defaultNewTabTarget(
     '',
     getKnownServers().map((server) => server.name),
-    isAndroid(),
+    isMobile(),
   )
   runbookDialog$.set({ open: true, oldName: null, name: '', tab: 'new-tab', target })
 }
@@ -128,7 +128,7 @@ export function openEditRunbookDialog(runbook: main.Runbook) {
       ? defaultNewTabTarget(
           runbook.target ?? '',
           getKnownServers().map((server) => server.name),
-          isAndroid(),
+          isMobile(),
         )
       : (runbook.target ?? '')
   runbookDialog$.set({
@@ -146,7 +146,7 @@ export function closeRunbookDialog() {
 
 export async function saveRunbookDialog() {
   const state = runbookDialog$.peek()
-  if (!canSaveNewTabTarget(state.tab, state.target, isAndroid())) {
+  if (!canSaveNewTabTarget(state.tab, state.target, isMobile())) {
     throw new Error('Add an SSH server to run in a new tab')
   }
   const name = state.name.trim()
@@ -191,7 +191,7 @@ export function openEditSnippetEditor(snippet: main.Snippet) {
       ? defaultNewTabTarget(
           snippet.ownTarget ?? '',
           getKnownServers().map((server) => server.name),
-          isAndroid(),
+          isMobile(),
         )
       : (snippet.ownTarget ?? '')
   snippetEditor$.set({
@@ -212,7 +212,7 @@ export function closeSnippetEditor() {
 
 export async function saveSnippetEditor() {
   const state = snippetEditor$.peek()
-  if (!canSaveNewTabTarget(state.tab, state.target, isAndroid())) {
+  if (!canSaveNewTabTarget(state.tab, state.target, isMobile())) {
     throw new Error('Add an SSH server to run in a new tab')
   }
   const body = normalizeSnippetBody(state.body)

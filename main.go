@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -54,6 +55,8 @@ func main() {
 		Assets:      application.AssetOptions{Handler: application.AssetFileServerFS(assets)},
 		Mac:         application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 		OnShutdown:  func() { app.shutdown(app.ctx) },
+		// Go's signal handlers crash the app on iOS.
+		DisableDefaultSignalHandler: runtime.GOOS == "ios",
 	})
 	app.startup(context.Background())
 	window := desktop.Window.NewWithOptions(application.WebviewWindowOptions{

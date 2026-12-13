@@ -1,4 +1,4 @@
-//go:build android
+//go:build android || ios
 
 package main
 
@@ -13,7 +13,7 @@ func appConfigDir() (string, error) {
 	if dir := application.Mobile.StoragePath(); dir != "" {
 		return dir, nil
 	}
-	return "", errors.New("Android app files directory is unavailable")
+	return "", errors.New("app files directory is unavailable")
 }
 
 func appHomeDir() (string, error) { return appConfigDir() }

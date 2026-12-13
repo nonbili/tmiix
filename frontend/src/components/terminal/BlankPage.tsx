@@ -2,7 +2,7 @@ import { ArrowLeftRight, Maximize, Menu, PanelLeft, Plus } from 'lucide-react'
 import { formatActionParts, type KeybindingAction } from '../../lib/keybindings'
 import { openPalette, openCommandPalette, toggleSidebar } from '../../state/ui'
 import { WindowFullscreen, WindowIsFullscreen, WindowUnfullscreen } from '../../lib/runtime'
-import { isAndroid } from '../../lib/platform'
+import { isMobile } from '../../lib/platform'
 import { KbdShortcut } from '../KbdShortcut'
 
 const HELP_ITEMS: { action: KeybindingAction; label: string; icon: React.ReactNode; run: () => void }[] = [
@@ -36,7 +36,7 @@ const HELP_ITEMS: { action: KeybindingAction; label: string; icon: React.ReactNo
 ]
 
 export function BlankPage() {
-  const helpItems = isAndroid() ? HELP_ITEMS.filter((item) => item.action !== 'window.fullscreen') : HELP_ITEMS
+  const helpItems = isMobile() ? HELP_ITEMS.filter((item) => item.action !== 'window.fullscreen') : HELP_ITEMS
 
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center select-none overflow-hidden bg-background px-6 max-[560px]:px-4">

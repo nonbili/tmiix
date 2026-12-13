@@ -3,18 +3,11 @@
 package main
 
 import (
-	"errors"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"golang.org/x/sys/unix"
 )
-
-var errAndroidLocal = errors.New("local terminals are unavailable on Android")
-
-// resumeCheckTimeout leaves time for a phone to wake its network, but finds a
-// lost connection well before the regular keepalive does.
-const resumeCheckTimeout = 4 * time.Second
 
 func (a *App) startPlatform() {
 	a.autoLock.now = bootTime
@@ -47,29 +40,3 @@ func bootTime() time.Duration {
 	}
 	return time.Duration(ts.Nano())
 }
-
-func (a *App) IsTmuxAvailable() bool { return false }
-
-func (a *App) ListSessions() ([]string, error) { return []string{}, nil }
-
-func (a *App) OpenShell(string) error { return errAndroidLocal }
-
-func (a *App) AttachSession(string, string) error { return errAndroidLocal }
-
-func (a *App) KillSession(string) error { return errAndroidLocal }
-
-func detectLocalTabSession(string) (string, error) { return "", nil }
-
-func resolveLocalDropCwd(string, int) (string, error) { return "", errAndroidLocal }
-
-func readClipboardImage() ([]byte, string, error) { return nil, "", nil }
-
-func openWithDefaultApp(string) error {
-	return errors.New("opening local files is unavailable on Android")
-}
-
-func sshAgentSocket() string { return "" }
-
-func (a *App) addKeyToAgent(string, string) {}
-
-func shutdownSSHAgent() {}

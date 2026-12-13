@@ -2,7 +2,7 @@ import { useValue } from '@legendapp/state/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, EyeOff, X } from 'lucide-react'
 import { CancelPassphrase, SubmitPassphrase } from '../../../bindings/tmiix/app'
-import { isAndroid } from '../../lib/platform'
+import { isMobile } from '../../lib/platform'
 import { EventsOn } from '../../lib/runtime'
 import { showToast } from '../../state/toasts'
 import { closeAskpassPrompt, setAskpassError, setAskpassSubmitting, showAskpassPrompt, ui$ } from '../../state/ui'
@@ -160,7 +160,7 @@ export function AskpassDialog() {
               <X size={14} strokeWidth={1.8} />
               Cancel
             </button>
-            {isAndroid() && !askpass.error ? (
+            {isMobile() && !askpass.error ? (
               <button
                 type="submit"
                 disabled={askpass.submitting}

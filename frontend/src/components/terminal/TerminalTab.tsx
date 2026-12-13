@@ -16,7 +16,7 @@ import type { Tab } from '../../types'
 import { useContextMenu } from '../../lib/useContextMenu'
 import { SidebarSectionMenu, type SectionMenuItem } from '../sidebar/SidebarSectionMenu'
 
-import { isAndroid } from '../../lib/platform'
+import { isMobile } from '../../lib/platform'
 import { storeTerminalSize } from '../../lib/storage'
 import { consumeTerminalModifiers, defaultTerminalModifiers, terminalKeySequence, type TerminalModifiers } from '../../lib/terminalKeys'
 import { forgetTabInput, writeTab } from '../../lib/tabInput'
@@ -184,7 +184,7 @@ function isAppInteractiveControl(el: Element | null): boolean {
 function resizeTab(tabId: string, cols: number, rows: number) {
   void ResizeTab(tabId, cols, rows)
   // The app starts without the keyboard.
-  if (isAndroid() && !isKeyboardOpen()) storeTerminalSize(cols, rows)
+  if (isMobile() && !isKeyboardOpen()) storeTerminalSize(cols, rows)
 }
 
 function isKeyboardOpen(): boolean {
@@ -207,7 +207,7 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
   const hostRef = useRef<HTMLDivElement | null>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
-  const android = isAndroid()
+  const android = isMobile()
   const modifiersRef = useRef(defaultTerminalModifiers)
   const bypassModifiers = useRef(false)
   const pendingTmuxKey = useRef(false)
