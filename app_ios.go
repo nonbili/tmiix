@@ -27,6 +27,7 @@ func (a *App) startPlatform() {
 			if change.visible {
 				a.appShown()
 				a.nativeSSH.checkClients(resumeCheckTimeout)
+				a.reconnectForwards(resumeCheckTimeout)
 			} else {
 				a.appHidden(change.at)
 			}

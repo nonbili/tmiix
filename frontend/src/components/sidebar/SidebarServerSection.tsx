@@ -1,10 +1,11 @@
 import { sshKeys$ } from '../../state/sshKeys'
 import { isMobile } from '../../lib/platform'
 import { useValue } from '@legendapp/state/react'
-import { Pencil, RefreshCw } from 'lucide-react'
+import { ArrowLeftRight, Pencil, RefreshCw } from 'lucide-react'
 import * as main from '../../../bindings/tmiix/models'
 import { remoteKey } from '../../lib/session'
 import { useContextMenu } from '../../lib/useContextMenu'
+import { forwards$, openForwards } from '../../state/forwards'
 import { sessions$ } from '../../state/sessions'
 import {
   disconnectServer,
@@ -36,6 +37,7 @@ export function SidebarServerSection({ server }: SidebarServerSectionProps) {
   const nativeSSH = useValue(sshKeys$.enabled)
   const state = useValue(sidebar$.servers[server.name])
   const remoteSessions = useValue(sessions$.remote)
+  const forwarding = useValue(() => forwards$.items.get().some((f) => f.server === server.name && f.running))
   useValue(tabs$.items)
   const menu = useContextMenu()
 
@@ -56,7 +58,10 @@ export function SidebarServerSection({ server }: SidebarServerSectionProps) {
 
   const items: SectionMenuItem[] = [
     ...(nativeSSH
-      ? [{ kind: 'button' as const, label: 'Edit server', onClick: () => sshKeys$.serverEditor.set({ server }) }]
+      ? [
+          { kind: 'button' as const, label: 'Edit server', onClick: () => sshKeys$.serverEditor.set({ server }) },
+          { kind: 'button' as const, label: 'Port forwards', onClick: () => openForwards(server.name) },
+        ]
       : []),
     {
       kind: 'button',
@@ -117,6 +122,16 @@ export function SidebarServerSection({ server }: SidebarServerSectionProps) {
         rightSlot={
           connected || nativeSSH ? (
             <div className={nativeSSH && isMobile() ? 'flex items-center gap-1' : 'flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-[120ms]'}>
+              {nativeSSH && <IconButton
+                icon={<ArrowLeftRight size={13} />}
+                title={forwarding ? 'Port forwards (running)' : 'Port forwards'}
+                size={18}
+                className={forwarding ? 'text-term-green' : ''}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  openForwards(server.name)
+                }}
+              />}
               {nativeSSH && <IconButton icon={<Pencil size={13} />} title="Edit server" size={18} onClick={(e) => {
                 e.stopPropagation()
                 sshKeys$.serverEditor.set({ server })

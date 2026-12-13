@@ -64,9 +64,10 @@ func (a *App) CheckAutoLock() int {
 	return a.autoLock.generation
 }
 
-// LockNow forgets unlocked SSH keys and drops every connection. It returns the
-// new lock generation.
+// LockNow forgets unlocked SSH keys and drops every connection, port forwards
+// included. It returns the new lock generation.
 func (a *App) LockNow() int {
+	a.stopAllForwards()
 	a.autoLock.mu.Lock()
 	defer a.autoLock.mu.Unlock()
 	a.lock()
@@ -82,10 +83,13 @@ func (a *App) lockIfExpired() {
 	}
 }
 
-// lock must be called with autoLock.mu held.
+// lock must be called with autoLock.mu held. Port forwards keep their own
+// connections: they are meant to run while the app is in the background.
 func (a *App) lock() {
 	tabs := a.detachTabs()
 	a.cancelSSHOperations()
+	// Before the keys are forgotten, so that no dial can cache one after.
+	a.cancelForwardDials()
 	a.nativeSSH.lock()
 	a.passphrases.cancelAll()
 	for id, s := range tabs {

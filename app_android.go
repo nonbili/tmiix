@@ -20,6 +20,7 @@ func (a *App) startPlatform() {
 		if visible, _ := data["visible"].(bool); visible {
 			a.appShown()
 			a.nativeSSH.checkClients(resumeCheckTimeout)
+			a.reconnectForwards(resumeCheckTimeout)
 		} else {
 			// elapsedRealtime in milliseconds, the same clock as bootTime.
 			at, ok := data["at"].(float64)

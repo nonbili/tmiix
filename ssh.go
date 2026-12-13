@@ -111,6 +111,9 @@ func (a *App) AddSSHServer(s SSHServer) error {
 }
 
 func (a *App) RemoveSSHServer(name string) error {
+	if err := a.removeForwardsOf(name); err != nil {
+		return err
+	}
 	servers, err := loadServers()
 	if err != nil {
 		return err

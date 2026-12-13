@@ -9,6 +9,7 @@ import { AskpassDialog } from './components/dialog/AskpassDialog'
 import { SSHKnownHosts } from './components/dialog/SSHKnownHosts'
 import { SSHKeyManager } from './components/dialog/SSHKeyManager'
 import { SSHServerEditor } from './components/dialog/SSHServerEditor'
+import { PortForwardsDialog } from './components/dialog/PortForwardsDialog'
 import { SSHHostTrustDialog } from './components/dialog/SSHHostTrustDialog'
 import { ConfirmDialog } from './components/dialog/ConfirmDialog'
 import { KeyRowDialog } from './components/dialog/KeyRowDialog'
@@ -40,6 +41,7 @@ function App() {
       <SSHKeyManager />
       <SSHKnownHosts />
       <SSHServerEditor />
+      <PortForwardsDialog />
       <SSHHostTrustDialog />
       <AskpassDialog />
       <ConfirmDialog />

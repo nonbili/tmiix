@@ -174,5 +174,6 @@ func (a *App) RemoveKnownSSHHost(token string) error {
 		return err
 	}
 	a.nativeSSH.forgetHost(token)
+	a.forgetForwardHost(token)
 	return nil
 }

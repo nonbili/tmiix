@@ -121,6 +121,10 @@ func startNativeSSHFixture(t *testing.T, passphrase string) nativeSSHFixture {
 				}
 				go ssh.DiscardRequests(requests)
 				for channel := range channels {
+					if channel.ChannelType() == "direct-tcpip" {
+						go serveNativeSSHTestForward(channel)
+						continue
+					}
 					if channel.ChannelType() != "session" {
 						_ = channel.Reject(ssh.UnknownChannelType, "session required")
 						continue
@@ -134,6 +138,38 @@ func startNativeSSHFixture(t *testing.T, passphrase string) nativeSSHFixture {
 		}
 	}()
 	return fixture
+}
+
+// serveNativeSSHTestForward connects a direct-tcpip channel, as sshd does for
+// ssh -L.
+func serveNativeSSHTestForward(newChannel ssh.NewChannel) {
+	var target struct {
+		Host       string
+		Port       uint32
+		OriginHost string
+		OriginPort uint32
+	}
+	if err := ssh.Unmarshal(newChannel.ExtraData(), &target); err != nil {
+		_ = newChannel.Reject(ssh.ConnectionFailed, err.Error())
+		return
+	}
+	conn, err := net.Dial("tcp", net.JoinHostPort(target.Host, strconv.Itoa(int(target.Port))))
+	if err != nil {
+		_ = newChannel.Reject(ssh.ConnectionFailed, err.Error())
+		return
+	}
+	channel, requests, err := newChannel.Accept()
+	if err != nil {
+		_ = conn.Close()
+		return
+	}
+	go ssh.DiscardRequests(requests)
+	go func() {
+		_, _ = io.Copy(channel, conn)
+		_ = channel.CloseWrite()
+	}()
+	_, _ = io.Copy(conn, channel)
+	_ = conn.(*net.TCPConn).CloseWrite()
 }
 
 func (f nativeSSHFixture) writeKnownHosts(t *testing.T, key ssh.PublicKey) {

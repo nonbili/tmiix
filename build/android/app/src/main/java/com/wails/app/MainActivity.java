@@ -125,6 +125,7 @@ public class MainActivity extends AppCompatActivity {
         bridge = new WailsBridge(this);
         bridge.initialize();
         KeyVault.attach(this);
+        PortForwardService.attach(this);
 
         // Set up WebView
         setupWebView();
@@ -337,6 +338,10 @@ public class MainActivity extends AppCompatActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == PortForwardService.NOTIFICATION_PERMISSION_REQUEST) {
+            PortForwardService.onPermissionResult(grantResults);
+            return;
+        }
         if (requestCode == CAMERA_PERMISSION_REQUEST) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 launchCameraCapture(pendingCaptureIsVideo);
@@ -959,6 +964,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         super.onDestroy();
         KeyVault.detach(this);
+        PortForwardService.detach(this);
         unregisterSystemEventReceivers();
         if (bridge != null) {
             bridge.shutdown();

@@ -63,6 +63,7 @@ type App struct {
 	sshBackendOnce sync.Once
 	sshBackend     remoteTransport
 	autoLock       autoLocker
+	forwards       forwardManager
 	vault          keyVault // nil where unsupported
 	sshCtxMu       sync.Mutex
 	sshCtx         context.Context
@@ -76,6 +77,7 @@ func NewApp() *App {
 	return &App{
 		tabs:        map[string]*ptySession{},
 		passphrases: newPassphraseRegistry(),
+		forwards:    newForwardManager(),
 	}
 }
 
@@ -96,6 +98,7 @@ func (a *App) shutdown(ctx context.Context) {
 	for _, id := range ids {
 		a.CloseTab(id)
 	}
+	a.stopAllForwards()
 	a.nativeSSH.close()
 	shutdownSSHAgent()
 }
