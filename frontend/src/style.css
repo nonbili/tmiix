@@ -87,6 +87,14 @@ button {
   text-rendering: geometricPrecision;
 }
 
+/* The height is rarely a whole number of rows. What is left over goes to the top,
+   where it looks like padding, and not between tmux's status line and the keys. */
+.terminal-host-bottom .xterm {
+  position: absolute;
+  bottom: 0;
+  height: auto;
+}
+
 .terminal-host .xterm-screen,
 .terminal-host .xterm-screen canvas {
   width: 100% !important;

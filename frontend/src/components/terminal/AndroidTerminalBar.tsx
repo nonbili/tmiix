@@ -5,7 +5,7 @@ import type { TmuxWindow } from '../../../bindings/tmiix/models'
 import { toggleTerminalCtrl, type TerminalModifiers } from '../../lib/terminalKeys'
 import { useLongPress } from '../../lib/useLongPress'
 import { keyRow$ } from '../../state/keyRow'
-import { keyClass, keyRowClass, keyRowStyle } from './keyRowLayout'
+import { keyBarClasses, keyClass, keyRowStyle } from './keyRowLayout'
 import { TerminalKeyLabel } from './TerminalKeyLabel'
 import { TmuxWindowPicker } from './TmuxWindowPicker'
 
@@ -28,6 +28,7 @@ export function AndroidTerminalBar({
   active: inView, disabled, windows, onSelectWindow, onToggleZoom, tmuxPrefix, modifiers, setModifiers, sendKey,
 }: AndroidTerminalBarProps) {
   const row = useValue(keyRow$.row)
+  const classes = keyBarClasses(row)
   const active = windows.find((item) => item.active)
   const zoomLabel = active?.zoomed ? 'Show all panes' : 'Show only this pane'
   return (
@@ -36,12 +37,12 @@ export function AndroidTerminalBar({
       style={keyRowStyle(row)}
       data-key-bar
     >
-      <div className="flex items-start gap-1 px-1 py-0.5">
-        <TmuxWindowPicker inView={inView} disabled={disabled} windows={windows} onSelect={onSelectWindow} />
+      <div className={'px-1 py-0.5 ' + classes.bar}>
+        <TmuxWindowPicker inView={inView} wrap={row.wrap} disabled={disabled} windows={windows} onSelect={onSelectWindow} />
         <div
           role="group"
           aria-label="Terminal extra keys"
-          className={'max-h-[40dvh] min-w-0 flex-1 ' + keyRowClass(row)}
+          className={classes.keys}
         >
           {row.keys.map((key) => {
             if (key === 'Ctrl') {
@@ -73,7 +74,7 @@ export function AndroidTerminalBar({
             aria-label={zoomLabel}
             title={zoomLabel}
             disabled={disabled}
-            className="grid h-(--key-height) w-9 shrink-0 place-items-center rounded-md border border-border bg-elevated text-foreground disabled:opacity-50"
+            className={'grid h-(--key-height) shrink-0 place-items-center rounded-md border border-border bg-elevated text-foreground disabled:opacity-50 ' + (row.wrap ? '@3xl:w-9' : 'w-9')}
             onPointerDown={(event) => event.preventDefault()}
             onClick={onToggleZoom}
           >

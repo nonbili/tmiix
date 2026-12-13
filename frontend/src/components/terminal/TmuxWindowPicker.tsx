@@ -5,6 +5,8 @@ import { useLongPress } from '../../lib/useLongPress'
 
 interface TmuxWindowPickerProps {
   inView: boolean
+  // The button is a cell of the grid of keys.
+  wrap: boolean
   disabled: boolean
   windows: TmuxWindow[]
   onSelect: (id: string) => void
@@ -29,7 +31,7 @@ function PaneDots({ item }: { item: TmuxWindow }) {
 
 // A menu on narrow screens, and a button for each window on wide ones. The
 // parent is the size container and sets the height of the buttons.
-export function TmuxWindowPicker({ inView, disabled, windows, onSelect }: TmuxWindowPickerProps) {
+export function TmuxWindowPicker({ inView, wrap, disabled, windows, onSelect }: TmuxWindowPickerProps) {
   const [open, setOpen] = useState(false)
   // The menu opens above the bar, which can have several rows.
   const [barHeight, setBarHeight] = useState(0)
@@ -67,7 +69,7 @@ export function TmuxWindowPicker({ inView, disabled, windows, onSelect }: TmuxWi
         aria-haspopup="menu"
         disabled={disabled}
         aria-expanded={open}
-        className="relative flex h-(--key-height) w-[82px] shrink-0 items-center gap-1 rounded-md border border-accent-muted bg-accent-soft px-1.5 font-mono text-xs text-accent disabled:opacity-50 @3xl:hidden"
+        className={'relative flex h-(--key-height) shrink-0 items-center gap-1 rounded-md border border-accent-muted bg-accent-soft px-1.5 font-mono text-xs text-accent disabled:opacity-50 @3xl:hidden ' + (wrap ? 'col-span-2 min-w-0' : 'w-[82px]')}
         {...press}
       >
         <span className="min-w-0 flex-1">

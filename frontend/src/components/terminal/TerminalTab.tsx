@@ -734,7 +734,7 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
       <div
         ref={hostRef}
         inert={disconnected}
-        className={'terminal-host isolate overflow-hidden ' + (android ? 'relative flex-1 min-h-0 touch-none' : 'absolute inset-0')}
+        className={'terminal-host isolate overflow-hidden ' + (android ? 'terminal-host-bottom relative flex-1 min-h-0 touch-none' : 'absolute inset-0')}
       />
       {/* Also in hidden tabs, so that switching to one does not resize it. */}
       {android && (
