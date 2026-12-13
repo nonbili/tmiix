@@ -1,0 +1,108 @@
+name: Build Android
+
+on:
+  push:
+    tags:
+      - 'android/v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: resolve version
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^  version: "\(.*\)"/\1/p' build/config.yml)
+          if [ "${{ github.event_name }}" = "push" ] && [ "$GITHUB_REF_NAME" != "android/v$VERSION" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match build/config.yml version $VERSION."
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0 ndk;29.0.14206865
+
+      # The wails3 CLI links GTK and WebKitGTK on Linux.
+      - name: install wails
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+          go install -tags gtk3 github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      # Never publish an APK signed with the debug keystore, which Gradle falls
+      # back to without these.
+      - name: decode signing keystore
+        env:
+          APK_SIGNING_KEY: ${{ secrets.APK_SIGNING_KEY }}
+          APK_KEY_STORE_PASSWORD: ${{ secrets.APK_KEY_STORE_PASSWORD }}
+          APK_KEY_ALIAS: ${{ secrets.APK_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APK_SIGNING_KEY" ] || [ -z "$APK_KEY_STORE_PASSWORD" ] || [ -z "$APK_KEY_ALIAS" ]; then
+            echo "::error::Set the APK_SIGNING_KEY, APK_KEY_STORE_PASSWORD and APK_KEY_ALIAS secrets."
+            exit 1
+          fi
+          KEYSTORE="$RUNNER_TEMP/tmiix-release.jks"
+          printf '%s' "$APK_SIGNING_KEY" | base64 -d > "$KEYSTORE"
+          echo "ANDROID_KEYSTORE_FILE=$KEYSTORE" >> "$GITHUB_ENV"
+
+      - name: build signed release apk
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/29.0.14206865
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.APK_KEY_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.APK_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.APK_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          # arm64 for phones and tablets, x86_64 for emulators and Chromebooks.
+          wails3 task android:package:fat
+          certs=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs build/bin/tmiix.apk)
+          if grep -q 'CN=Android Debug' <<< "$certs"; then
+            echo "::error::The APK is signed with the debug keystore."
+            exit 1
+          fi
+          mkdir -p dist
+          cp build/bin/tmiix.apk "dist/tmiix-android-${VERSION}.apk"
+
+      - name: prepare release notes
+        run: |
+          set -euo pipefail
+          {
+            echo "Tmiix ${VERSION} for Android. Download \`tmiix-android-${VERSION}.apk\` below, or get it on [Google Play](https://play.google.com/store/apps/details?id=jp.nonbili.tmiix)."
+            echo
+            echo "## Changelogs"
+            echo
+            cat "changelogs/v${VERSION}.txt"
+          } > "$RUNNER_TEMP/note.txt"
+
+      # Keep the repo's latest release pointing at the desktop builds.
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          make_latest: false
+          body_path: ${{ runner.temp }}/note.txt
+          files: dist/tmiix-android-*.apk
+          fail_on_unmatched_files: true
