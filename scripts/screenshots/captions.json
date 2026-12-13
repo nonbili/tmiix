@@ -1,0 +1,7 @@
+{
+  "01_terminal": { "keyword": "TMUX OVER SSH", "title": "Your tmux sessions,\nwherever you are." },
+  "02_sessions": { "keyword": "SESSIONS", "title": "Every server.\nEvery session." },
+  "03_windows": { "keyword": "TMUX WINDOWS", "title": "Switch windows\nwith one tap." },
+  "04_snippets": { "keyword": "SNIPPETS", "title": "Run saved commands\non any server." },
+  "05_keyrow": { "keyword": "KEY ROW", "title": "The keys a terminal\nneeds, your way." }
+}

@@ -25,3 +25,14 @@ package.json.md5
 /build/android/.generated/
 /build/android/local.properties
 /build/ios/.generated/
+
+# fastlane (bundler installs gems locally)
+/.bundle/
+/fastlane/report.xml
+/fastlane/Preview.html
+/fastlane/README.md
+# Written from changelogs/ by scripts/upload-*.ts
+/fastlane/metadata/android/en-US/changelogs/
+/fastlane/metadata/ios/en-US/release_notes.txt
+/build/screenshots/
+/.env.local

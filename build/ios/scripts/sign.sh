@@ -76,7 +76,14 @@ fi
 # A given profile may belong to another team.
 team=$(plutil -extract TeamIdentifier.0 raw "$tmp/p.plist")
 prefix=$(plutil -extract ApplicationIdentifierPrefix.0 raw "$tmp/p.plist")
+# Development profiles let a debugger attach; App Store profiles must not.
+get_task_allow=$(plutil -extract Entitlements.get-task-allow raw "$tmp/p.plist")
 
 cp "$profile" "$app/embedded.mobileprovision"
-sed -e "s/TEAM_ID\.APP_ID/$prefix.$app_id/g" -e "s/TEAM_ID/$team/g" "$(dirname "$0")/../entitlements.plist" > "$tmp/entitlements.plist"
+sed -e "s/TEAM_ID\.APP_ID/$prefix.$app_id/g" -e "s/TEAM_ID/$team/g" -e "s/GET_TASK_ALLOW/$get_task_allow/g" \
+  "$(dirname "$0")/../entitlements.plist" > "$tmp/entitlements.plist"
+# TestFlight needs this entitlement, which App Store profiles grant.
+if [ "$(plutil -extract Entitlements.beta-reports-active raw "$tmp/p.plist" 2>/dev/null)" = true ]; then
+  plutil -insert beta-reports-active -bool YES "$tmp/entitlements.plist"
+fi
 codesign --force --sign "$identity" --entitlements "$tmp/entitlements.plist" --timestamp=none "$app"

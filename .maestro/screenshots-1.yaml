@@ -1,0 +1,40 @@
+appId: jp.nonbili.tmiix
+---
+# Part 1 of the store screenshots: run by scripts/screenshots/capture.sh, which
+# seeds a fresh install with the demo data first.
+- launchApp
+- extendedWaitUntil:
+    visible: "status: idle WEB-01"
+    timeout: 60000
+- tapOn:
+    text: "Show sidebar"
+    optional: true
+- tapOn: "status: idle WEB-01"
+- extendedWaitUntil:
+    visible: "web"
+    timeout: 20000
+- tapOn: "web"
+- extendedWaitUntil:
+    visible: "Esc"
+    timeout: 20000
+- extendedWaitUntil:
+    notVisible: "Connected to web-01"
+    timeout: 15000
+# A pause, so tmux and vim redraw at the terminal's size: waiting for a text
+# that never appears.
+- extendedWaitUntil:
+    visible: "tmiix-screenshot-pause"
+    timeout: 4000
+    optional: true
+- takeScreenshot: 01_terminal
+
+- tapOn: "Show sidebar"
+- extendedWaitUntil:
+    visible: "tmiix-screenshot-pause"
+    timeout: 5000
+    optional: true
+- takeScreenshot: 02_sessions
+
+- tapOn:
+    text: "Hide sidebar"
+    optional: true

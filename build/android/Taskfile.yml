@@ -2,7 +2,7 @@ version: '3'
 
 vars:
   APP_ID: '{{.APP_ID | default "jp.nonbili.tmiix"}}'
-  MIN_SDK: '21'
+  MIN_SDK: '24'
   TARGET_SDK: '35'
   # The emulator runs the host architecture; physical devices are arm64
   HOST_ARCH:
@@ -214,7 +214,7 @@ tasks:
         echo "AAB created: {{.BIN_DIR}}/{{.APP_NAME}}.aab"
 
   assemble:aab:release:
-    summary: Assembles a release AAB for Play Store upload (signed with the debug keystore unless ANDROID_KEYSTORE_FILE is set)
+    summary: Assembles a release AAB for Play Store upload (signed with the debug keystore unless an upload keystore is set)
     preconditions:
       - sh: 'command -v java >/dev/null || [ -n "$JAVA_HOME" ]'
         msg: "Java not found. Install a JDK (e.g. brew install openjdk@21) and/or set JAVA_HOME"
@@ -223,11 +223,11 @@ tasks:
         # With Play App Signing, the keystore configured here is your UPLOAD
         # key: Google verifies the upload with it, then re-signs the app with
         # the app signing key it manages for distribution.
-        if [ -z "$ANDROID_KEYSTORE_FILE" ]; then
-          echo "WARNING: ANDROID_KEYSTORE_FILE is not set, so this AAB will be"
-          echo "signed with the debug keystore. Google Play rejects debug-signed"
-          echo "bundles. Set ANDROID_KEYSTORE_FILE, ANDROID_KEYSTORE_PASSWORD,"
-          echo "ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD before uploading."
+        if [ -z "$ANDROID_KEYSTORE_FILE" ] && ! grep -q '^NB_UPLOAD_STORE_FILE=' "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties" 2>/dev/null; then
+          echo "WARNING: no upload keystore is set, so this AAB will be signed"
+          echo "with the debug keystore. Google Play rejects debug-signed bundles."
+          echo "Set ANDROID_KEYSTORE_FILE, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS"
+          echo "and ANDROID_KEY_PASSWORD, or NB_UPLOAD_* in ~/.gradle/gradle.properties."
         fi
         cd build/android
         # The exec bit is lost when gradlew is extracted from the embedded

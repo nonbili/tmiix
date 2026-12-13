@@ -1,0 +1,5 @@
+Tmiix is an SSH and tmux client. It has no accounts and no backend: it connects only to SSH servers that the user adds, using an SSH key created or imported in the app (App menu > SSH keys).
+
+To try it, add a server with Add SSH server (host, port, user name and key), add the key's public key to the server's authorized keys, then pick the server in the sidebar to list and attach to its tmux sessions.
+
+The location purpose string is required because the app framework links CoreLocation; Tmiix never requests location.

@@ -2,6 +2,23 @@ plugins {
     id 'com.android.application'
 }
 
+// The version name comes from build/config.yml, which the desktop builds use
+// too. Bump versionCode for every store upload; iOS uses it as its build number.
+def appVersion = (rootProject.file("../config.yml").text =~ /(?m)^  version: "([^"]+)"/)[0][1]
+def appVersionCode = 2
+
+// The upload keystore: from ANDROID_KEYSTORE_* environment variables, else the
+// shared NB_UPLOAD_* Gradle properties (for example in ~/.gradle/gradle.properties).
+def signingValue = { String env, String prop ->
+    def value = System.getenv(env)
+    value ? value : providers.gradleProperty(prop).getOrNull()
+}
+def keystoreFile = signingValue("ANDROID_KEYSTORE_FILE", "NB_UPLOAD_STORE_FILE")
+def keystorePassword = signingValue("ANDROID_KEYSTORE_PASSWORD", "NB_UPLOAD_STORE_PASSWORD")
+def keyAlias = signingValue("ANDROID_KEY_ALIAS", "NB_UPLOAD_KEY_ALIAS")
+def keyPassword = signingValue("ANDROID_KEY_PASSWORD", "NB_UPLOAD_KEY_PASSWORD") ?: keystorePassword
+def hasKeystore = keystoreFile && keystorePassword && keyAlias
+
 android {
     namespace = 'com.wails.app'
     compileSdk = 36
@@ -12,10 +29,10 @@ android {
 
     defaultConfig {
         applicationId = providers.gradleProperty("appId").getOrElse("jp.nonbili.tmiix")
-        minSdk = 21
+        minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.4"
+        versionCode = appVersionCode
+        versionName = appVersion
 
         // Configure supported ABIs
         ndk {
@@ -23,19 +40,15 @@ android {
         }
     }
 
-    def keystoreFile = System.getenv("ANDROID_KEYSTORE_FILE")
-    def hasKeystore = keystoreFile != null && !keystoreFile.trim().isEmpty()
-
     signingConfigs {
-        // A real keystore can be provided via environment variables; without
-        // one, release builds are signed with the debug keystore so they can
-        // be installed for testing (not suitable for Play Store uploads).
+        // Without an upload keystore, release builds are signed with the debug
+        // keystore so they can be installed for testing, but Play rejects them.
         release {
             if (hasKeystore) {
                 storeFile = file(keystoreFile)
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                storePassword = keystorePassword
+                it.keyAlias = keyAlias
+                it.keyPassword = keyPassword
             }
         }
     }

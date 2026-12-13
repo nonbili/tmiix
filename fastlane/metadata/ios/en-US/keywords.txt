@@ -1,0 +1,1 @@
+tmux,ssh,terminal,shell,server,sysadmin,devops,console,remote,session,snippets,linux,unix,cli

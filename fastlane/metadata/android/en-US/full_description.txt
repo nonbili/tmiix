@@ -1,0 +1,13 @@
+Tmiix is a tmux and SSH client. It lists the tmux sessions on your servers, attaches to them in tabs, and keeps them a tap away.
+
+Features:
+- Connect to your servers over SSH with keys you create or import, which stay on the device
+- List, attach to and kill tmux sessions on each server
+- Switch between tmux windows from a bar above the terminal
+- Open plain shells alongside tmux sessions
+- Save shell snippets and run them on any server
+- Customize the row of keys above the keyboard: Esc, Tab, Ctrl, arrows and more
+- Lock the app after it has been in the background
+- Themes for the app and the terminal
+
+Tmiix is open source: https://github.com/nonbili/tmiix

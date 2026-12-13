@@ -4,6 +4,6 @@
 <dict>
     <key>application-identifier</key><string>TEAM_ID.APP_ID</string>
     <key>com.apple.developer.team-identifier</key><string>TEAM_ID</string>
-    <key>get-task-allow</key><true/>
+    <key>get-task-allow</key><GET_TASK_ALLOW/>
 </dict>
 </plist>

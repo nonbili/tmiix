@@ -1,0 +1,22 @@
+appId: jp.nonbili.tmiix
+---
+# Part 2: capture.sh has switched the demo tmux session to its server window.
+- extendedWaitUntil:
+    visible: "tmiix-screenshot-pause"
+    timeout: 3000
+    optional: true
+- takeScreenshot: 03_windows
+
+- tapOn: "Show sidebar"
+- tapOn: "SNIPPETS"
+- tapOn: "DEPLOY"
+- waitForAnimationToEnd
+- takeScreenshot: 04_snippets
+
+- tapOn:
+    text: "Hide sidebar"
+    optional: true
+- tapOn: "App menu"
+- tapOn: "Key row"
+- waitForAnimationToEnd
+- takeScreenshot: 05_keyrow

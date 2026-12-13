@@ -1,0 +1,88 @@
+default_platform(:android)
+
+PLAY_METADATA = File.expand_path("../metadata/android", __dir__)
+
+# supply only uploads a listing alongside a release on a track, which a new
+# app does not have yet, so edit the listing through supply's client directly.
+def upload_play_listing(credentials, text:, graphics:, screenshots:)
+  require "supply"
+  Supply.config = FastlaneCore::Configuration.create(
+    Supply::Options.available_options,
+    credentials.compact.merge(package_name: ENV["ANDROID_PACKAGE_NAME"] || "jp.nonbili.tmiix")
+  )
+  client = Supply::Client.make_from_config
+  client.begin_edit(package_name: Supply.config[:package_name])
+  Dir.children(PLAY_METADATA).sort.each do |language|
+    dir = File.join(PLAY_METADATA, language)
+    next unless File.directory?(dir) && !language.start_with?(".")
+
+    if text
+      read = ->(name) { path = File.join(dir, "#{name}.txt"); File.read(path, encoding: "UTF-8").strip if File.exist?(path) }
+      UI.message("Listing text (#{language})")
+      client.update_listing_for_language(
+        language: language,
+        title: read.call("title"),
+        short_description: read.call("short_description"),
+        full_description: read.call("full_description"),
+        video: read.call("video")
+      )
+    end
+    if graphics
+      %w[icon featureGraphic].each do |type|
+        path = Dir.glob(File.join(dir, "images", "#{type}.{png,jpg,jpeg}")).first
+        next unless path
+        UI.message("#{type} (#{language})")
+        client.upload_image(image_path: path, image_type: type, language: language)
+      end
+    end
+    next unless screenshots
+
+    Supply::SCREENSHOT_TYPES.each do |type|
+      paths = Dir.glob(File.join(dir, "images", type, "*.{png,jpg,jpeg}")).sort
+      next if paths.empty?
+      UI.message("#{paths.count} #{type} (#{language})")
+      client.clear_screenshots(image_type: type, language: language)
+      paths.each { |path| client.upload_image(image_path: path, image_type: type, language: language) }
+    end
+  end
+  client.commit_current_edit!
+  UI.success("Play listing updated")
+end
+
+platform :android do
+  private_lane :play_credentials do
+    json_key = ENV["GOOGLE_PLAY_JSON_KEY"] || ENV["SUPPLY_JSON_KEY"]
+    json_key_data = ENV["GOOGLE_PLAY_JSON_KEY_DATA"] || ENV["SUPPLY_JSON_KEY_DATA"]
+    UI.user_error!("Set GOOGLE_PLAY_JSON_KEY to the Play service account JSON file") if json_key.to_s.empty? && json_key_data.to_s.empty?
+    { json_key: json_key, json_key_data: json_key_data }
+  end
+
+  desc "Upload a release AAB to Google Play"
+  lane :upload_aab do
+    aab = ENV["AAB_PATH"] || File.expand_path("../../build/bin/tmiix.aab", __dir__)
+    UI.user_error!("AAB not found: #{aab}") unless File.exist?(aab)
+    upload_to_play_store(
+      **play_credentials,
+      package_name: ENV["ANDROID_PACKAGE_NAME"] || "jp.nonbili.tmiix",
+      aab: aab,
+      track: ENV["GOOGLE_PLAY_TRACK"] || "internal",
+      release_status: ENV["GOOGLE_PLAY_RELEASE_STATUS"] || "completed",
+      metadata_path: PLAY_METADATA,
+      skip_upload_apk: true,
+      skip_upload_metadata: ENV["GOOGLE_PLAY_UPLOAD_METADATA"] != "1",
+      skip_upload_changelogs: false,
+      skip_upload_images: true,
+      skip_upload_screenshots: true
+    )
+  end
+
+  desc "Upload the Play listing text, icon, feature graphic and screenshots"
+  lane :upload_listing do
+    upload_play_listing(play_credentials, text: true, graphics: true, screenshots: true)
+  end
+
+  desc "Replace the Play phone screenshots with the ones made by scripts/screenshots"
+  lane :upload_screenshots do
+    upload_play_listing(play_credentials, text: false, graphics: false, screenshots: true)
+  end
+end

@@ -10,27 +10,27 @@ vars:
   TEAM_ID: '{{.TEAM_ID | default "NXW8RMPV8L"}}'
   MIN_IOS_VERSION: '16.0'
   OUT_DIR: build/ios/.generated
-  PRODUCTION: '{{.PRODUCTION | default "false"}}'
-  GO_TAGS: '{{if eq .PRODUCTION "true"}}production{{else}}dev{{end}},ios'
 
 tasks:
   build:
     summary: Build the iOS app bundle (IOS_PLATFORM=device|simulator)
     vars:
       IOS_PLATFORM: '{{.IOS_PLATFORM | default "device"}}'
+      PRODUCTION: '{{.PRODUCTION | default "false"}}'
     cmds:
       - task: :common:install:frontend
       - task: generate:bindings
-        vars: { IOS_PLATFORM: '{{.IOS_PLATFORM}}' }
+        vars: { IOS_PLATFORM: '{{.IOS_PLATFORM}}', PRODUCTION: '{{.PRODUCTION}}' }
       - task: :common:build:frontend
       - task: compile
-        vars: { IOS_PLATFORM: '{{.IOS_PLATFORM}}' }
+        vars: { IOS_PLATFORM: '{{.IOS_PLATFORM}}', PRODUCTION: '{{.PRODUCTION}}' }
       - task: bundle
         vars: { IOS_PLATFORM: '{{.IOS_PLATFORM}}' }
 
   generate:bindings:
     internal: true
     vars:
+      GO_TAGS: '{{if eq .PRODUCTION "true"}}production{{else}}dev{{end}},ios'
       IOS_SDK: '{{if eq .IOS_PLATFORM "device"}}iphoneos{{else}}iphonesimulator{{end}}'
       IOS_TARGET: 'arm64-apple-ios{{.MIN_IOS_VERSION}}{{if ne .IOS_PLATFORM "device"}}-simulator{{end}}'
       IOS_MIN_FLAG: '{{if eq .IOS_PLATFORM "device"}}-miphoneos{{else}}-mios-simulator{{end}}-version-min={{.MIN_IOS_VERSION}}'
@@ -48,6 +48,7 @@ tasks:
   compile:
     internal: true
     vars:
+      GO_TAGS: '{{if eq .PRODUCTION "true"}}production{{else}}dev{{end}},ios'
       IOS_SDK: '{{if eq .IOS_PLATFORM "device"}}iphoneos{{else}}iphonesimulator{{end}}'
       IOS_TARGET: 'arm64-apple-ios{{.MIN_IOS_VERSION}}{{if ne .IOS_PLATFORM "device"}}-simulator{{end}}'
       IOS_MIN_FLAG: '{{if eq .IOS_PLATFORM "device"}}-miphoneos{{else}}-mios-simulator{{end}}-version-min={{.MIN_IOS_VERSION}}'
@@ -81,13 +82,19 @@ tasks:
       VERSION:
         sh: >-
           sed -n 's/^  version: "\(.*\)"/\1/p' build/config.yml
+      # Android's versionCode doubles as the build number.
+      BUILD_NUMBER:
+        sh: >-
+          sed -n 's/^def appVersionCode = \([0-9]*\).*/\1/p' build/android/app/build.gradle
     cmds:
       - rm -rf {{.APP_BUNDLE}}
       - mkdir -p {{.APP_BUNDLE}}
       - cp {{.DIR}}/{{.APP_NAME}} {{.APP_BUNDLE}}/
       - >-
         sed -e 's/APP_VERSION/{{.VERSION}}/g' -e 's/APP_ID/{{.APP_ID}}/g' -e 's/MIN_IOS_VERSION/{{.MIN_IOS_VERSION}}/g'
-        -e 's/PLATFORM_NAME/{{.PLATFORM_NAME}}/g' build/ios/Info.plist > {{.APP_BUNDLE}}/Info.plist
+        -e 's/PLATFORM_NAME/{{.PLATFORM_NAME}}/g' -e 's/BUILD_NUMBER/{{.BUILD_NUMBER}}/g'
+        build/ios/Info.plist > {{.APP_BUNDLE}}/Info.plist
+      - build/ios/scripts/toolchain-info.sh {{.IOS_SDK}} {{.APP_BUNDLE}}/Info.plist
       - xcrun ibtool --compile {{.APP_BUNDLE}}/LaunchScreen.storyboardc --minimum-deployment-target {{.MIN_IOS_VERSION}} --target-device iphone --target-device ipad build/ios/LaunchScreen.storyboard
       - >-
         xcrun actool --compile {{.APP_BUNDLE}} --app-icon AppIcon --platform {{.IOS_SDK}}
@@ -97,6 +104,23 @@ tasks:
       - >-
         build/ios/scripts/sign.sh {{.APP_BUNDLE}} {{.IOS_PLATFORM}} {{.APP_ID}} {{.TEAM_ID}}
         '{{.DEVICE_ID}}' '{{.PROVISIONING_PROFILE}}' '{{.CODESIGN_IDENTITY}}'
+
+  package:
+    summary: Build a signed App Store IPA (PROVISIONING_PROFILE is an App Store profile)
+    vars:
+      IPA: '{{.OUT_DIR}}/{{.APP_NAME}}.ipa'
+    preconditions:
+      - sh: '[ -n "{{.PROVISIONING_PROFILE}}" ]'
+        msg: 'Set PROVISIONING_PROFILE to an App Store provisioning profile (scripts/upload-app-store.ts fetches one)'
+    cmds:
+      - task: build
+        vars: { IOS_PLATFORM: device, PRODUCTION: 'true' }
+      - rm -rf {{.OUT_DIR}}/Payload {{.IPA}}
+      - mkdir -p {{.OUT_DIR}}/Payload
+      - cp -R {{.OUT_DIR}}/iphoneos/{{.APP_NAME}}.app {{.OUT_DIR}}/Payload/
+      - cd {{.OUT_DIR}} && zip -qry {{.APP_NAME}}.ipa Payload
+      - rm -rf {{.OUT_DIR}}/Payload
+      - echo "Created {{.IPA}}"
 
   run:device:
     summary: Build, install and launch on a connected device (DEVICE_ID from `xcrun devicectl list devices`)
