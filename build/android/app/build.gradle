@@ -5,7 +5,7 @@ plugins {
 // The version name comes from build/config.yml, which the desktop builds use
 // too. Bump versionCode for every store upload; iOS uses it as its build number.
 def appVersion = (rootProject.file("../config.yml").text =~ /(?m)^  version: "([^"]+)"/)[0][1]
-def appVersionCode = 3
+def appVersionCode = 4
 
 // The upload keystore: from ANDROID_KEYSTORE_* environment variables, else the
 // shared NB_UPLOAD_* Gradle properties (for example in ~/.gradle/gradle.properties).

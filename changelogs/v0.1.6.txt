@@ -1,0 +1,2 @@
+- terminal: fix commands with spaces failing on iPhone and iPad
+- ssh: keep the SSH keys of saved servers when an iOS app update moves the app's data

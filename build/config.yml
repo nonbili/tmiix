@@ -6,7 +6,7 @@ info:
   productName: Tmiix
   productIdentifier: jp.nonbili.tmiix
   description: The missing tmux GUI
-  version: "0.1.5"
+  version: "0.1.6"
 
 dev_mode:
   root_path: .
