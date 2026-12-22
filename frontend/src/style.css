@@ -228,3 +228,8 @@ button {
     display: none;
   }
 }
+
+/* xterm sets nowrap, which makes WebKit type a space at the end as U+00A0. */
+.xterm .xterm-helper-textarea {
+  white-space: pre;
+}
