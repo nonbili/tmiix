@@ -34,4 +34,13 @@ func identityPath(path, sshDir string) string {
 	return filepath.Join(sshDir, path)
 }
 
+// storedIdentityFile returns the form of an identity file to keep in servers.json.
+func storedIdentityFile(path string) string {
+	dir, err := sshDirectory()
+	if err != nil {
+		return path
+	}
+	return portableIdentityFile(path, dir)
+}
+
 func appLogDir() (string, error) { return appConfigDir() }

@@ -55,6 +55,9 @@ func loadServers() ([]SSHServer, error) {
 	if servers == nil {
 		servers = []SSHServer{}
 	}
+	for i := range servers {
+		servers[i].IdentityFile = storedIdentityFile(servers[i].IdentityFile)
+	}
 	return servers, nil
 }
 
@@ -86,7 +89,7 @@ func (a *App) AddSSHServer(s SSHServer) error {
 	s.Name = strings.TrimSpace(s.Name)
 	s.Host = strings.TrimSpace(s.Host)
 	s.User = strings.TrimSpace(s.User)
-	s.IdentityFile = strings.TrimSpace(s.IdentityFile)
+	s.IdentityFile = storedIdentityFile(strings.TrimSpace(s.IdentityFile))
 	if s.Name == "" {
 		return errors.New("name is required")
 	}

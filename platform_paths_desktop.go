@@ -27,6 +27,9 @@ func appHomeDir() (string, error) { return os.UserHomeDir() }
 
 func identityPath(path, _ string) string { return expandHome(path) }
 
+// storedIdentityFile returns the form of an identity file to keep in servers.json.
+func storedIdentityFile(path string) string { return path }
+
 func appLogDir() (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
