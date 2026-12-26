@@ -79,7 +79,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 
 func TestTmuxWindowActions(t *testing.T) {
 	tmux := startTestTmux(t)
-	const session = "work/it's a.b"
+	const session = "work/it's a-b"
 	tmux("new-session", "-d", "-s", session, "-x", "200", "-y", "50", "-n", "two words", "cat")
 	tmux("set-option", "-g", "prefix", "C-g")
 	tmux("split-window", "-h", "-t", "="+session+":", "cat")

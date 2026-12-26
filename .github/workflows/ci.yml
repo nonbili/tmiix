@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: oven-sh/setup-bun@v2
+
+      # The wails3 CLI and the app link GTK and WebKitGTK on Linux; the tmux
+      # tests skip without tmux.
+      - name: install linux deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            pkg-config \
+            tmux
+
+      - name: install wails
+        run: go install -tags gtk3 github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      # The frontend imports the generated bindings, which are gitignored.
+      - name: generate bindings
+        run: wails3 generate bindings -ts -f '-tags gtk3,production'
+
+      - name: install frontend deps
+        working-directory: frontend
+        run: bun install --frozen-lockfile
+
+      # tsc + vite build; also produces frontend/dist, which main.go embeds.
+      - name: build frontend
+        working-directory: frontend
+        run: bun run build
+
+      - name: test frontend
+        working-directory: frontend
+        run: bun test
+
+      - name: go vet
+        run: go vet -tags gtk3,production ./...
+
+      - name: go test
+        run: go test -tags gtk3,production ./...
