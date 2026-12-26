@@ -1,5 +1,6 @@
 import { useValue } from '@legendapp/state/react'
 import { useEffect } from 'react'
+import { isAgentPopoverOpen } from '../AgentBadges'
 import { WindowFullscreen, WindowIsFullscreen, WindowUnfullscreen } from '../../lib/runtime'
 import { isMobile } from '../../lib/platform'
 import { matchAction } from '../../lib/keybindings'
@@ -154,6 +155,7 @@ export function AppHotkeys() {
         const commandItems = getCommandPaletteItemCount(ui$.commandPalette.mode.peek(), ui$.commandPalette.query.peek())
 
         if (event.key === 'Escape') {
+          if (isAgentPopoverOpen()) return
           event.preventDefault()
           closeCommandPalette()
           return
@@ -179,6 +181,7 @@ export function AppHotkeys() {
       const paletteSessions = getPaletteItems()
 
       if (event.key === 'Escape') {
+        if (isAgentPopoverOpen()) return
         event.preventDefault()
         closePalette()
         return

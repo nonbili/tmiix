@@ -142,7 +142,14 @@ function SortableTab({ tab, idx, tabCount, active, onClose, onSelect }: Sortable
           )
         })()}
         <MiddleTruncate text={tab.label} className="max-w-[160px]" />
-        {tab.sessionName && <AgentBadges serverName={tab.serverName} sessionName={tab.sessionName} />}
+        {tab.sessionName && (
+          <AgentBadges
+            serverName={tab.serverName}
+            sessionName={tab.sessionName}
+            tabId={tab.id}
+            onSelectSession={() => onSelect(tab.id)}
+          />
+        )}
         <button
           className={`${android ? 'w-7 h-7 shrink-0' : 'w-4 h-4'} inline-flex items-center justify-center rounded-[4px] hover:bg-border-strong/70 hover:text-foreground-strong bg-transparent border-0 p-0 ml-0.5 transition-[background,color,opacity] ${
             active

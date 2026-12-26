@@ -23,10 +23,10 @@ type openSSHTransport struct {
 	app *App
 }
 
-func (t openSSHTransport) run(_ context.Context, server SSHServer, command string, prompt bool) ([]byte, error) {
+func (t openSSHTransport) run(ctx context.Context, server SSHServer, command string, prompt bool) ([]byte, error) {
 	cmd := shellWrappedSSH(append(server.sshArgs(false, prompt), command))
 	cmd.Env = termEnv()
-	return t.app.runSSHPty(cmd, server.Name)
+	return t.app.runSSHPty(ctx, cmd, server.Name)
 }
 
 func (t openSSHTransport) open(_ context.Context, server SSHServer, command, _ string, size terminalSize) (terminalStream, error) {
@@ -108,13 +108,18 @@ func shellWrappedSSH(args []string) *exec.Cmd {
 // prompts can be intercepted and relayed to the UI. Returns the non-prompt
 // output. owner is used as the passphrase registry owner (so pending prompts
 // can be cancelled if the request is abandoned).
-func (a *App) runSSHPty(cmd *exec.Cmd, owner string) ([]byte, error) {
+func (a *App) runSSHPty(ctx context.Context, cmd *exec.Cmd, owner string) ([]byte, error) {
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
 		log.Printf("ssh pty start failed owner=%s cmd=%s err=%v", owner, cmd.Path, err)
 		return nil, err
 	}
+	stop := context.AfterFunc(ctx, func() {
+		_ = cmd.Process.Kill()
+		_ = ptmx.Close()
+	})
 	defer func() {
+		stop()
 		_ = ptmx.Close()
 		a.passphrases.cancelFor(owner)
 	}()
@@ -158,10 +163,19 @@ func (a *App) runSSHPty(cmd *exec.Cmd, owner string) ([]byte, error) {
 				lineBuf = append(lineBuf[:0], lineBuf[promptEnd:]...)
 
 				reply := a.passphrases.request(a.ctx, owner, prompt)
-				val, ok := <-reply
+				var val string
+				var ok bool
+				select {
+				case val, ok = <-reply:
+				case <-ctx.Done():
+					_ = cmd.Process.Kill()
+					_ = cmd.Wait()
+					return nil, ctx.Err()
+				}
 				if !ok {
 					log.Printf("ssh passphrase cancelled owner=%s", owner)
 					_ = cmd.Process.Kill()
+					_ = cmd.Wait()
 					return nil, errors.New("cancelled")
 				}
 				if _, werr := ptmx.Write([]byte(val + "\n")); werr != nil {
@@ -171,6 +185,11 @@ func (a *App) runSSHPty(cmd *exec.Cmd, owner string) ([]byte, error) {
 			}
 		}
 		if rerr != nil {
+			if ctx.Err() != nil {
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+				return nil, ctx.Err()
+			}
 			if rerr == io.EOF || errors.Is(rerr, os.ErrClosed) {
 				break
 			}
@@ -185,6 +204,9 @@ func (a *App) runSSHPty(cmd *exec.Cmd, owner string) ([]byte, error) {
 		}
 	}
 	if werr := cmd.Wait(); werr != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		out := strings.TrimSpace(collected.String())
 		if out == "" {
 			log.Printf("ssh command failed owner=%s err=%v", owner, werr)

@@ -43,7 +43,7 @@ export function SidebarSessionRow({ name, serverName, active, attached, color, o
           }}
         />
         <MiddleTruncate text={name} className="flex-1 text-xs leading-none" />
-        <AgentBadges serverName={serverName} sessionName={name} />
+        <AgentBadges serverName={serverName} sessionName={name} onSelectSession={onClick} />
       </button>
       {hasContextMenu && menu.open ? (
         <SidebarSectionMenu items={contextMenuItems} position={menu.position} innerRef={menu.ref} onClose={menu.close} />

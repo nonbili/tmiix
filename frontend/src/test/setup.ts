@@ -16,6 +16,7 @@ mock.module('../../bindings/tmiix/app', () => ({
   AddSSHServer: mock(async () => {}),
   RemoveSSHServer: mock(async () => {}),
   ListAgents: mock(async () => []),
+  SelectTmuxPane: mock(async () => {}),
   AttachRemoteSession: mock(async () => {}),
   AttachSession: mock(async () => {}),
   CloseTab: mock(async () => {}),

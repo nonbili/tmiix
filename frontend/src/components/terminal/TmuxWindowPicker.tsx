@@ -110,7 +110,7 @@ export function TmuxWindowPicker({ inView, wrap, disabled, windows, serverName, 
               >
                 <span className="w-5 shrink-0 text-right font-mono">{item.index}</span>
                 <span className="min-w-0 flex-1 truncate font-mono">{item.name}</span>
-                <AgentBadges serverName={serverName} sessionName={sessionName} window={item.index} />
+                <AgentBadges serverName={serverName} sessionName={sessionName} window={item.index} interactive={false} />
                 {item.panes > 1 && <span className="shrink-0 text-xs text-foreground-muted">{item.panes} panes</span>}
                 <span className={'h-2 w-2 shrink-0 rounded-full ' + (item.alert && !item.active ? 'bg-accent' : '')} />
               </button>

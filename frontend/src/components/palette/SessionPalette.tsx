@@ -1,6 +1,9 @@
 import { useValue } from '@legendapp/state/react'
 import { useEffect, useRef } from 'react'
 import { AgentBadges } from '../AgentBadges'
+import type { Agent } from '../../../bindings/tmiix/models'
+import { resolvePaletteAgentTabId } from '../../lib/agents'
+import { focusAgentPane } from '../../state/agents'
 import { PaletteDialog } from './PaletteDialog'
 import { PaletteList } from './PaletteList'
 import { FooterHint } from './FooterHint'
@@ -18,6 +21,7 @@ import {
   attachSession,
   getActiveRemote,
   getActiveSession,
+  getActiveTab,
   openLocalShell,
   openRemoteShell,
   switchActiveTabRemote,
@@ -118,6 +122,27 @@ export function SessionPalette() {
       return
     }
     await attachSession(item.name)
+  }
+
+  const handleSelectAgent = (item: Extract<PaletteItem, { kind: 'local' | 'remote' }>, agent: Agent) => {
+    closePalette()
+    const activeTab = getActiveTab()
+    const serverName = item.kind === 'remote' ? item.serverName : undefined
+    const tabId = resolvePaletteAgentTabId(item, mode, activeTab)
+    void focusAgentPane(
+      serverName,
+      agent,
+      async () => {
+        if (item.kind === 'remote') {
+          if (mode === 'switch') await switchActiveTabRemote(item.serverName, item.name)
+          else await attachRemote(item.serverName, item.name)
+          return
+        }
+        if (mode === 'switch') await switchActiveTabSession(item.name)
+        else await attachSession(item.name)
+      },
+      tabId,
+    )
   }
 
   const handleSubmit = async () => {
@@ -235,7 +260,11 @@ export function SessionPalette() {
                   )}
                 </span>
                 {(item.kind === 'local' || item.kind === 'remote') && (
-                  <AgentBadges serverName={item.kind === 'remote' ? item.serverName : undefined} sessionName={item.name} />
+                  <AgentBadges
+                    serverName={item.kind === 'remote' ? item.serverName : undefined}
+                    sessionName={item.name}
+                    onSelectAgent={(agent) => handleSelectAgent(item, agent)}
+                  />
                 )}
                 <span className="text-foreground-subtle text-[10px] tracking-[0.08em] uppercase">{tag}</span>
               </div>

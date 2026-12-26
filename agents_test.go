@@ -92,16 +92,115 @@ func TestListAgents(t *testing.T) {
 	// Before 3.9, tmux replaces the colon.
 	session := tmux("list-sessions", "-F", "#{session_name}")
 	tmux("split-window", "-t", "$0:", run(`› 1. Yes\nPress enter to confirm or esc to cancel\n`))
-	want := Agent{Session: session, Window: 0, Pane: 1, Name: "codex", State: AgentBlocked}
+	ids := strings.Split(tmux("display-message", "-p", "-t", "$0:0.1", "#{session_id} #{window_id} #{pane_id}"), " ")
+	sessionID, windowID, paneID := ids[0], ids[1], ids[2]
+	want := Agent{
+		Session:   session,
+		SessionID: sessionID,
+		Window:    0,
+		WindowID:  windowID,
+		Pane:      1,
+		PaneID:    paneID,
+		Name:      "codex",
+		State:     AgentBlocked,
+	}
 	eventually(t, "no agent waiting on the screen", func() bool {
 		agents := list()
 		return len(agents) == 1 && agents[0] == want
 	})
 
-	// The report wins over the screen, which looks idle here.
+	// Move to pane 0.0 and another window, then verify SelectTmuxPane switches both window and pane.
+	tmux("select-pane", "-t", "$0:0.0")
+	tmux("new-window", "-t", "$0:")
+	if got := tmux("display-message", "-p", "-t", "$0:", "#{window_index}.#{pane_index}"); got == "0.1" {
+		t.Fatalf("expected to be on new window, got %s", got)
+	}
+	if err := (&App{}).SelectTmuxPane("", "", sessionID, windowID, paneID); err != nil {
+		t.Fatalf("SelectTmuxPane: %v", err)
+	}
+	if got := tmux("display-message", "-p", "-t", "$0:", "#{window_index}.#{pane_index}"); got != "0.1" {
+		t.Fatalf("after SelectTmuxPane: got %s, want 0.1", got)
+	}
+
+	// Verify zoom is preserved when switching panes (tmux 3.1+).
 	var major, minor int
 	version := strings.TrimPrefix(tmux("-V"), "tmux ")
 	_, _ = fmt.Sscanf(strings.TrimPrefix(version, "next-"), "%d.%d", &major, &minor)
+	if major > 3 || (major == 3 && minor >= 1) {
+		tmux("select-pane", "-t", "$0:0.0")
+		tmux("resize-pane", "-Z", "-t", "$0:0.0")
+		if err := (&App{}).SelectTmuxPane("", "", sessionID, windowID, paneID); err != nil {
+			t.Fatalf("SelectTmuxPane (zoomed): %v", err)
+		}
+		if got := tmux("display-message", "-p", "-t", "$0:", "#{window_index}.#{pane_index} #{window_zoomed_flag}"); got != "0.1 1" {
+			t.Fatalf("after zoomed SelectTmuxPane: got %q, want %q", got, "0.1 1")
+		}
+		tmux("resize-pane", "-Z", "-t", "$0:0.1")
+	}
+
+	// Verify a grouped session switches only itself, not the original session.
+	tmux("new-session", "-d", "-t", sessionID, "-s", "grouped")
+	groupedID := tmux("display-message", "-p", "-t", "=grouped:", "#{session_id}")
+	tmux("select-window", "-t", sessionID+":1")
+	tmux("select-window", "-t", groupedID+":1")
+	if err := (&App{}).SelectTmuxPane("", "", groupedID, windowID, paneID); err != nil {
+		t.Fatalf("SelectTmuxPane (grouped): %v", err)
+	}
+	if got := tmux("display-message", "-p", "-t", groupedID+":", "#{window_index}.#{pane_index}"); got != "0.1" {
+		t.Fatalf("grouped session after SelectTmuxPane: got %s, want 0.1", got)
+	}
+	if got := tmux("display-message", "-p", "-t", sessionID+":", "#{window_index}"); got != "1" {
+		t.Fatalf("original session switched unexpectedly to window %s", got)
+	}
+
+	// Verify that passing the tab's tty sizes the target window to that client,
+	// not a smaller client that used the window last.
+	_, wideTTY := attachTestTmux(t, tmux, "grouped", 160)
+	_, narrowTTY := attachTestTmux(t, tmux, session, 80)
+	tmux("switch-client", "-E", "-c", narrowTTY, "-t", sessionID+":")
+	tmux("select-window", "-t", sessionID+":0")
+	tmux("switch-client", "-E", "-c", narrowTTY, "-t", sessionID+":")
+	tmux("select-window", "-t", groupedID+":1")
+	tmux("switch-client", "-E", "-c", wideTTY, "-t", groupedID+":")
+	appWithTab := &App{tabs: map[string]*ptySession{"tab-wide": {ttyName: wideTTY}}}
+	if err := appWithTab.SelectTmuxPane("", "tab-wide", groupedID, windowID, paneID); err != nil {
+		t.Fatalf("SelectTmuxPane (client resize): %v", err)
+	}
+	if got := tmux("display-message", "-p", "-t", groupedID+":", "#{window_width}"); got != "160" {
+		t.Fatalf("window width after SelectTmuxPane: got %s, want 160", got)
+	}
+
+	// Verify that if the tab's client switched to another session inside tmux,
+	// SelectTmuxPane brings that client back to the target session.
+	tmux("switch-client", "-E", "-c", wideTTY, "-t", sessionID+":")
+	if err := appWithTab.SelectTmuxPane("", "tab-wide", groupedID, windowID, paneID); err != nil {
+		t.Fatalf("SelectTmuxPane (client session switch): %v", err)
+	}
+	if got := tmux("display-message", "-p", "-c", wideTTY, "#{session_id}"); got != groupedID {
+		t.Fatalf("client session after SelectTmuxPane: got %s, want %s", got, groupedID)
+	}
+
+	// Verify SelectTmuxPane fails if the pane moved to a different window or
+	// if the tab's tty no longer has an attached tmux client.
+	if err := (&App{}).SelectTmuxPane("", "", sessionID, "@999", paneID); err == nil {
+		t.Fatal("expected error when pane window does not match")
+	}
+	detachedApp := &App{tabs: map[string]*ptySession{"tab-detached": {ttyName: "/dev/null"}}}
+	if err := detachedApp.SelectTmuxPane("", "tab-detached", sessionID, windowID, paneID); err == nil {
+		t.Fatal("expected error when tab tty has no attached tmux client")
+	}
+
+	for _, bad := range [][3]string{
+		{"bad", windowID, paneID},
+		{sessionID, "bad", paneID},
+		{sessionID, windowID, "bad"},
+	} {
+		if err := (&App{}).SelectTmuxPane("", "", bad[0], bad[1], bad[2]); err == nil {
+			t.Fatalf("expected error for invalid target %v", bad)
+		}
+	}
+
+	// The report wins over the screen, which looks idle here.
 	if major < 3 || major == 3 && minor < 9 {
 		t.Skip("this tmux does not keep OSC 7501 reports")
 	}
