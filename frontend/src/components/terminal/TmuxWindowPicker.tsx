@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronUp } from 'lucide-react'
 import type { TmuxWindow } from '../../../bindings/tmiix/models'
+import { AgentBadges } from '../AgentBadges'
 import { useLongPress } from '../../lib/useLongPress'
 
 interface TmuxWindowPickerProps {
@@ -9,6 +10,8 @@ interface TmuxWindowPickerProps {
   wrap: boolean
   disabled: boolean
   windows: TmuxWindow[]
+  serverName?: string | null
+  sessionName?: string | null
   onSelect: (id: string) => void
 }
 
@@ -31,7 +34,7 @@ function PaneDots({ item }: { item: TmuxWindow }) {
 
 // A menu on narrow screens, and a button for each window on wide ones. The
 // parent is the size container and sets the height of the buttons.
-export function TmuxWindowPicker({ inView, wrap, disabled, windows, onSelect }: TmuxWindowPickerProps) {
+export function TmuxWindowPicker({ inView, wrap, disabled, windows, serverName, sessionName, onSelect }: TmuxWindowPickerProps) {
   const [open, setOpen] = useState(false)
   // The menu opens above the bar, which can have several rows.
   const [barHeight, setBarHeight] = useState(0)
@@ -107,6 +110,7 @@ export function TmuxWindowPicker({ inView, wrap, disabled, windows, onSelect }: 
               >
                 <span className="w-5 shrink-0 text-right font-mono">{item.index}</span>
                 <span className="min-w-0 flex-1 truncate font-mono">{item.name}</span>
+                <AgentBadges serverName={serverName} sessionName={sessionName} window={item.index} />
                 {item.panes > 1 && <span className="shrink-0 text-xs text-foreground-muted">{item.panes} panes</span>}
                 <span className={'h-2 w-2 shrink-0 rounded-full ' + (item.alert && !item.active ? 'bg-accent' : '')} />
               </button>

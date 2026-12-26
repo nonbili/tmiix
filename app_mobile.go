@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"time"
 )
@@ -16,6 +17,8 @@ const resumeCheckTimeout = 4 * time.Second
 func (a *App) IsTmuxAvailable() bool { return false }
 
 func (a *App) ListSessions() ([]string, error) { return []string{}, nil }
+
+func runLocalScript(context.Context, string) ([]byte, error) { return nil, errMobileLocal }
 
 func (a *App) OpenShell(string) error { return errMobileLocal }
 

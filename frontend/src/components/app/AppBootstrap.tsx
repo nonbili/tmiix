@@ -7,6 +7,7 @@ import { GetSettings, IsTmuxAvailable, ResizeTab } from '../../../bindings/tmiix
 import { hasStoredThemeId, hasStoredUIThemeId, readStoredTabsState, readStoredTerminalSize, storedTabKey } from '../../lib/storage'
 import { refreshServers, servers$ } from '../../state/servers'
 import { loadServerSessions } from '../../state/sidebar'
+import { startAgentPolling } from '../../state/agents'
 import { refreshRemoteSessions, refreshSessions, sessions$ } from '../../state/sessions'
 import { refreshSnippets } from '../../state/snippets'
 import { showToast } from '../../state/toasts'
@@ -177,6 +178,8 @@ export function AppBootstrap() {
       stop()
     }
   }, [sidebarCollapsed])
+
+  useEffect(() => startAgentPolling(), [])
 
   useEffect(() => {
     syncRemoteTabColors()

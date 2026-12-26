@@ -22,6 +22,8 @@ Install from Google Play, or download the desktop app from GitHub.
 
 - Manage tmux sessions on your machine and on SSH servers
 - Save shell snippets and run them on any server
+- See which Claude Code, Codex and Antigravity agents are working, waiting for a
+  prompt, or need your answer
 - Switch sessions quickly with keyboard shortcuts and the command palette
 - Paste clipboard images straight into AI coding agents on SSH servers
 - Upload files to SSH servers by dropping them in

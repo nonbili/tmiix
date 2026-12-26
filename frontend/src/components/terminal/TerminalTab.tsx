@@ -742,6 +742,8 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
           active={active}
           disabled={disconnected || tab.status === 'reconnecting'}
           windows={tmux.state?.windows ?? []}
+          serverName={tab.serverName}
+          sessionName={tab.sessionName}
           onSelectWindow={(id) => {
             textInputRef.current?.finish()
             tmux.selectWindow(id)

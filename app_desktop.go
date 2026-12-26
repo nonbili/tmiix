@@ -129,6 +129,12 @@ func (a *App) ListSessions() ([]string, error) {
 	return strings.Split(trimmed, "\n"), nil
 }
 
+func runLocalScript(ctx context.Context, script string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", script)
+	cmd.Env = termEnv()
+	return cmd.Output()
+}
+
 func (a *App) OpenShell(tabId string) error {
 	shell := os.Getenv("SHELL")
 	if shell == "" {

@@ -1,5 +1,6 @@
 import { useValue } from '@legendapp/state/react'
 import { useEffect, useRef } from 'react'
+import { AgentBadges } from '../AgentBadges'
 import { PaletteDialog } from './PaletteDialog'
 import { PaletteList } from './PaletteList'
 import { FooterHint } from './FooterHint'
@@ -233,6 +234,9 @@ export function SessionPalette() {
                     label
                   )}
                 </span>
+                {(item.kind === 'local' || item.kind === 'remote') && (
+                  <AgentBadges serverName={item.kind === 'remote' ? item.serverName : undefined} sessionName={item.name} />
+                )}
                 <span className="text-foreground-subtle text-[10px] tracking-[0.08em] uppercase">{tag}</span>
               </div>
             )

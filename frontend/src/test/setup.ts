@@ -15,6 +15,7 @@ import { mock } from 'bun:test'
 mock.module('../../bindings/tmiix/app', () => ({
   AddSSHServer: mock(async () => {}),
   RemoveSSHServer: mock(async () => {}),
+  ListAgents: mock(async () => []),
   AttachRemoteSession: mock(async () => {}),
   AttachSession: mock(async () => {}),
   CloseTab: mock(async () => {}),

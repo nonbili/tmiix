@@ -175,6 +175,7 @@ export function SidebarServerSection({ server }: SidebarServerSectionProps) {
                 <SidebarSessionRow
                   key={name}
                   name={name}
+                  serverName={server.name}
                   active={active}
                   attached={attached}
                   color={server.color}

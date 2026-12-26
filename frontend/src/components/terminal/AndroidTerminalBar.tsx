@@ -16,6 +16,8 @@ interface AndroidTerminalBarProps {
   active: boolean
   disabled: boolean
   windows: TmuxWindow[]
+  serverName?: string | null
+  sessionName?: string | null
   onSelectWindow: (id: string) => void
   onToggleZoom: () => void
   tmuxPrefix: string
@@ -25,7 +27,7 @@ interface AndroidTerminalBarProps {
 }
 
 export function AndroidTerminalBar({
-  active: inView, disabled, windows, onSelectWindow, onToggleZoom, tmuxPrefix, modifiers, setModifiers, sendKey,
+  active: inView, disabled, windows, serverName, sessionName, onSelectWindow, onToggleZoom, tmuxPrefix, modifiers, setModifiers, sendKey,
 }: AndroidTerminalBarProps) {
   const row = useValue(keyRow$.row)
   const classes = keyBarClasses(row)
@@ -38,7 +40,7 @@ export function AndroidTerminalBar({
       data-key-bar
     >
       <div className={'px-1 py-0.5 ' + classes.bar}>
-        <TmuxWindowPicker inView={inView} wrap={row.wrap} disabled={disabled} windows={windows} onSelect={onSelectWindow} />
+        <TmuxWindowPicker inView={inView} wrap={row.wrap} disabled={disabled} windows={windows} serverName={serverName} sessionName={sessionName} onSelect={onSelectWindow} />
         <div
           role="group"
           aria-label="Terminal extra keys"

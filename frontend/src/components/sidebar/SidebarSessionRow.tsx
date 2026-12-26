@@ -1,9 +1,11 @@
+import { AgentBadges } from '../AgentBadges'
 import { MiddleTruncate } from '../MiddleTruncate'
 import { useContextMenu } from '../../lib/useContextMenu'
 import { SidebarSectionMenu, type SectionMenuItem } from './SidebarSectionMenu'
 
 interface SidebarSessionRowProps {
   name: string
+  serverName?: string
   active: boolean
   attached: boolean
   color?: string | null
@@ -11,7 +13,7 @@ interface SidebarSessionRowProps {
   contextMenuItems?: SectionMenuItem[]
 }
 
-export function SidebarSessionRow({ name, active, attached, color, onClick, contextMenuItems }: SidebarSessionRowProps) {
+export function SidebarSessionRow({ name, serverName, active, attached, color, onClick, contextMenuItems }: SidebarSessionRowProps) {
   const menu = useContextMenu()
   const hasContextMenu = contextMenuItems && contextMenuItems.length > 0
 
@@ -41,6 +43,7 @@ export function SidebarSessionRow({ name, active, attached, color, onClick, cont
           }}
         />
         <MiddleTruncate text={name} className="flex-1 text-xs leading-none" />
+        <AgentBadges serverName={serverName} sessionName={name} />
       </button>
       {hasContextMenu && menu.open ? (
         <SidebarSectionMenu items={contextMenuItems} position={menu.position} innerRef={menu.ref} onClose={menu.close} />
