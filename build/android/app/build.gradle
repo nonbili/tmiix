@@ -92,6 +92,11 @@ android {
         // Don't strip Go symbols in debug builds
         doNotStrip '*/arm64-v8a/libwails.so'
         doNotStrip '*/x86_64/libwails.so'
+
+        // Compress native libraries to make the APK smaller to download
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 }
 
