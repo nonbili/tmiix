@@ -5,6 +5,7 @@ import { resolveConfirm, ui$ } from '../../state/ui'
 export function ConfirmDialog() {
   const confirm = useValue(ui$.confirm)
   const confirmRef = useRef<HTMLButtonElement | null>(null)
+  const cancelRef = useRef<HTMLButtonElement | null>(null)
 
   useEffect(() => {
     if (!confirm.open) return
@@ -15,8 +16,15 @@ export function ConfirmDialog() {
         event.preventDefault()
         resolveConfirm(false)
       } else if (event.key === 'Enter') {
+        // The Enter that opened this dialog, e.g. from the command palette, can
+        // still bubble up here; neither it nor its repeats should confirm.
+        if (event.defaultPrevented) return
         event.preventDefault()
-        resolveConfirm(true)
+        if (event.repeat) return
+        if (document.activeElement === confirmRef.current) resolveConfirm(true)
+        else if (document.activeElement === cancelRef.current) resolveConfirm(false)
+        // Focus has left the dialog, so bring it back rather than guess.
+        else confirmRef.current?.focus()
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -45,6 +53,7 @@ export function ConfirmDialog() {
 
           <div className="mt-6 flex items-center justify-end gap-2">
             <button
+              ref={cancelRef}
               onClick={() => resolveConfirm(false)}
               className="py-2 px-4 bg-elevated hover:bg-muted border border-border rounded-[6px] text-sm text-foreground hover:text-foreground-strong transition-colors"
             >

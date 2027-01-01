@@ -41,6 +41,9 @@ export function CodeTextarea({ value, onChange, placeholder, className = '', row
         placeholder={placeholder}
         rows={rows}
         wrap="off"
+        autoCapitalize="none"
+        autoComplete="off"
+        autoCorrect="off"
         spellCheck={false}
         onChange={(event) => onChange(event.target.value)}
         onScroll={syncGutterScroll}

@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { AttachRemoteSession, DetectTabSession, WriteTab } from '../../bindings/tmiix/app'
+import { AttachRemoteSession, DetectTabSession, KillRemoteSession, KillSession, WriteTab } from '../../bindings/tmiix/app'
 import {
   canOpenTmuxHere,
   closeTab,
   getTabs,
   handleTabClosedFromBackend,
   handleTabReadyFromBackend,
+  killRemoteSession,
+  killSession,
   lockTabs,
   openLocalShell,
   openRemoteShell,
@@ -19,7 +21,7 @@ import {
 import { clearAllRemoteSessions, refreshRemoteSessions, sessions$ } from './sessions'
 import { sidebar$ } from './sidebar'
 import { sshKeys$ } from './sshKeys'
-import { closeAskpassPrompt, showAskpassPrompt } from './ui'
+import { closeAskpassPrompt, resolveConfirm, showAskpassPrompt, ui$ } from './ui'
 
 const detectTabSession = DetectTabSession as unknown as ReturnType<typeof import('bun:test').mock>
 const attachRemoteSession = AttachRemoteSession as unknown as ReturnType<typeof import('bun:test').mock>
@@ -320,4 +322,33 @@ describe('locking', () => {
     expect(attachRemoteSession).toHaveBeenCalledTimes(1)
     expect(getTabs()[0]).toMatchObject({ status: 'disconnected', locked: true })
   })
+})
+
+describe('kill session confirmation', () => {
+  const cases = [
+    { name: 'local', mock: KillSession, kill: () => killSession('work'), args: ['work'] },
+    { name: 'remote', mock: KillRemoteSession, kill: () => killRemoteSession('box', 'work'), args: ['box', 'work'] },
+  ]
+
+  for (const { name, mock, kill, args } of cases) {
+    const backend = mock as unknown as ReturnType<typeof import('bun:test').mock>
+
+    it(`keeps a ${name} session when cancelled`, async () => {
+      backend.mockClear()
+      const request = kill()
+      expect(ui$.confirm.open.peek()).toBe(true)
+      resolveConfirm(false)
+      await request
+      expect(backend).not.toHaveBeenCalled()
+    })
+
+    it(`kills a ${name} session once confirmed`, async () => {
+      backend.mockClear()
+      const request = kill()
+      expect(backend).not.toHaveBeenCalled()
+      resolveConfirm(true)
+      await request
+      expect(backend.mock.calls).toEqual([args])
+    })
+  }
 })

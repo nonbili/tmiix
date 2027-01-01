@@ -18,7 +18,7 @@ import { markRecentSession, refreshRemoteSessions, refreshSessions, sessions$ } 
 import { loadServerSessions, sidebar$ } from './sidebar'
 import { remoteKey } from '../lib/session'
 import { sshKeys$ } from './sshKeys'
-import { ui$ } from './ui'
+import { requestConfirm, ui$ } from './ui'
 
 const OPEN_TMUX_HERE_COMMAND =
   'name=$(basename "$PWD"); name=${name:-tmux}; name=$(printf \'%s\' "$name" | tr \':.\' \'__\'); printf \'\\033]0;%s\\007\' "$name"; TMUX= tmux new-session -A -s "$name"\r'
@@ -429,6 +429,13 @@ export function closeTabsToRight(id: string) {
 }
 
 export async function killSession(sessionName: string) {
+  const confirmed = await requestConfirm({
+    title: 'Kill session',
+    message: `Kill session "${sessionName}"? Everything running in it will be terminated.`,
+    confirmLabel: 'Kill',
+    destructive: true,
+  })
+  if (!confirmed) return
   try {
     await KillSession(sessionName)
     closeTabsWhere((tab) => tab.kind === 'session' && tab.sessionName === sessionName)
@@ -441,6 +448,13 @@ export async function killSession(sessionName: string) {
 }
 
 export async function killRemoteSession(serverName: string, sessionName: string) {
+  const confirmed = await requestConfirm({
+    title: 'Kill session',
+    message: `Kill session "${sessionName}" on "${serverName}"? Everything running in it will be terminated.`,
+    confirmLabel: 'Kill',
+    destructive: true,
+  })
+  if (!confirmed) return
   try {
     await KillRemoteSession(serverName, sessionName)
     closeTabsWhere(
