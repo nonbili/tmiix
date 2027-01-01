@@ -5,3 +5,5 @@
 - ssh: keep keys out of backups, and fix false host key change warnings
 - upload: never leave partial files when interrupted
 - snippets: never overwrite another, and wait for the remote shell
+- desktop: support port forwarding with the system OpenSSH
+- desktop: ask for OpenSSH passphrases and host trust in dialogs

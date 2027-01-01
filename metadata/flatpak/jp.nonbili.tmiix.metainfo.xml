@@ -66,6 +66,18 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.1.7" date="2027-01-01">
+      <description>
+        <ul>
+          <li>Show whether Claude Code, Codex and Antigravity in tmux are working or waiting, and jump to them</li>
+          <li>Name port forwards, start them with the app, and use them with the system OpenSSH</li>
+          <li>Ask for OpenSSH passphrases and host trust in dialogs</li>
+          <li>Ask before killing a tmux session</li>
+          <li>Confirm links from the terminal before opening them in the browser</li>
+          <li>Safer uploads and snippets</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.5" date="2026-12-13">
       <description>
         <ul>
