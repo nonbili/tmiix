@@ -62,6 +62,7 @@ type App struct {
 	nativeSSH      nativeTransport
 	sshBackendOnce sync.Once
 	sshBackend     remoteTransport
+	askpass        askpassServer
 	autoLock       autoLocker
 	forwards       forwardManager
 	vault          keyVault // nil where unsupported
@@ -100,6 +101,7 @@ func (a *App) shutdown(ctx context.Context) {
 	}
 	a.stopAllForwards()
 	a.nativeSSH.close()
+	a.askpass.close()
 	shutdownSSHAgent()
 }
 

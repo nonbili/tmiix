@@ -39,6 +39,7 @@ type nativeSSHFixture struct {
 	server      SSHServer
 	hostKey     ssh.PublicKey
 	connections chan *ssh.ServerConn
+	banner      *atomic.Value // printed before the login
 }
 
 func startNativeSSHFixture(t *testing.T, passphrase string) nativeSSHFixture {
@@ -68,7 +69,9 @@ func startNativeSSHFixture(t *testing.T, passphrase string) nativeSSHFixture {
 		t.Fatal(err)
 	}
 
+	banner := new(atomic.Value)
 	config := &ssh.ServerConfig{
+		BannerCallback: func(ssh.ConnMetadata) string { text, _ := banner.Load().(string); return text },
 		PublicKeyCallback: func(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 			if conn, ok := meta.(io.Closer); ok && meta.User() == "drop" {
 				_ = conn.Close()
@@ -98,6 +101,7 @@ func startNativeSSHFixture(t *testing.T, passphrase string) nativeSSHFixture {
 		},
 		hostKey:     hostSigner.PublicKey(),
 		connections: make(chan *ssh.ServerConn, 4),
+		banner:      banner,
 	}
 	fixture.writeKnownHosts(t, fixture.hostKey)
 	go func() {

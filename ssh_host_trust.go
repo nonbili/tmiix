@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"net"
@@ -34,6 +35,51 @@ func verifyKnownHost(path, address string, remote net.Addr, key ssh.PublicKey) e
 		return fmt.Errorf("load SSH host keys: %w", err)
 	}
 	return verify(address, remote, key)
+}
+
+// hostKeyAlgorithms puts the types of the keys known for address first, as
+// OpenSSH does. Otherwise a server could send a key of another type, which looks
+// like a changed key. The result is nil, for the default order, if none is known.
+func hostKeyAlgorithms(path, address string, remote net.Addr) []string {
+	// A key that no server has, to get the known ones from the error.
+	probe, err := ssh.NewPublicKey(ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)))
+	if err != nil {
+		return nil
+	}
+	knownHostsMu.Lock()
+	defer knownHostsMu.Unlock()
+	var keyErr *knownhosts.KeyError
+	if !errors.As(verifyKnownHost(path, address, remote, probe), &keyErr) || len(keyErr.Want) == 0 {
+		return nil
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	lines := strings.Split(string(contents), "\n")
+	known := map[string]bool{}
+	for _, want := range keyErr.Want {
+		// The key of a certificate authority is not the host's own, and the
+		// default order has certificates first.
+		if want.Line > len(lines) || strings.HasPrefix(strings.TrimSpace(lines[want.Line-1]), "@") {
+			return nil
+		}
+		known[want.Key.Type()] = true
+	}
+	var first, rest []string
+	// The default order also ends with the insecure ones, for old servers.
+	for _, algorithm := range append(ssh.SupportedAlgorithms().HostKeys, ssh.InsecureAlgorithms().HostKeys...) {
+		keyType := algorithm
+		if algorithm == ssh.KeyAlgoRSASHA256 || algorithm == ssh.KeyAlgoRSASHA512 {
+			keyType = ssh.KeyAlgoRSA
+		}
+		if known[keyType] {
+			first = append(first, algorithm)
+		} else {
+			rest = append(rest, algorithm)
+		}
+	}
+	return append(first, rest...)
 }
 
 func checkKnownHost(path, address string, remote net.Addr, key ssh.PublicKey) (unknown bool, err error) {

@@ -129,6 +129,22 @@ func (t *nativeTransport) forgetClient(server SSHServer, client *ssh.Client) {
 	_ = client.Close()
 }
 
+// disconnect closes the connections to the server with this name.
+func (t *nativeTransport) disconnect(name string) {
+	t.mu.Lock()
+	var clients []*ssh.Client
+	for server, client := range t.clients {
+		if server.Name == name {
+			delete(t.clients, server)
+			clients = append(clients, client)
+		}
+	}
+	t.mu.Unlock()
+	for _, client := range clients {
+		_ = client.Close()
+	}
+}
+
 func (t *nativeTransport) forgetHost(token string) {
 	token = knownHostToken(token)
 	t.mu.Lock()
@@ -250,6 +266,38 @@ func (server SSHServer) sshAddress() string {
 	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
+// agentApprovalTimeout is the time to approve a signature, for example by
+// touching a hardware key. Servers give up on a login after about as long.
+const agentApprovalTimeout = 2 * time.Minute
+
+// agentSigner lets a signature take longer than the network handshake may.
+type agentSigner struct {
+	ssh.AlgorithmSigner
+	ctx    context.Context
+	agent  net.Conn
+	server net.Conn
+}
+
+func (s agentSigner) Sign(rand io.Reader, data []byte) (*ssh.Signature, error) {
+	defer s.allowApproval()()
+	return s.AlgorithmSigner.Sign(rand, data)
+}
+
+func (s agentSigner) SignWithAlgorithm(rand io.Reader, data []byte, algorithm string) (*ssh.Signature, error) {
+	defer s.allowApproval()()
+	return s.AlgorithmSigner.SignWithAlgorithm(rand, data, algorithm)
+}
+
+func (s agentSigner) allowApproval() (done func()) {
+	stop := context.AfterFunc(s.ctx, func() { _ = s.agent.Close() })
+	_ = s.agent.SetDeadline(time.Now().Add(agentApprovalTimeout))
+	_ = s.server.SetDeadline(time.Time{})
+	return func() {
+		stop()
+		_ = s.server.SetDeadline(time.Now().Add(nativeSSHTimeout))
+	}
+}
+
 func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner string, prompt bool) (*ssh.Client, error) {
 	sshDir, err := sshDirectory()
 	if err != nil {
@@ -280,7 +328,8 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 	// Set if the server's host key is not trusted.
 	var hostKeyErr error
 	config := &ssh.ClientConfig{
-		User: username,
+		User:              username,
+		HostKeyAlgorithms: hostKeyAlgorithms(knownHostsPath, address, conn.RemoteAddr()),
 		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 			knownHostsMu.Lock()
 			unknown, err := checkKnownHost(knownHostsPath, hostname, remote, key)
@@ -344,6 +393,9 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 			if agentConn != nil {
 				_ = agentConn.SetDeadline(time.Now().Add(2 * time.Second))
 				if signers, err := agent.NewClient(agentConn).Signers(); err == nil && len(signers) > 0 {
+					for i, signer := range signers {
+						signers[i] = agentSigner{signer.(ssh.AlgorithmSigner), ctx, agentConn, conn}
+					}
 					offered = append(offered, sshOfferedKey{name: "the keys in the SSH agent"})
 					return ssh.PublicKeys(signers...), nil
 				}

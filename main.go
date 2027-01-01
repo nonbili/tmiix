@@ -20,6 +20,9 @@ var assets embed.FS
 var runningApp atomic.Pointer[App]
 
 func main() {
+	if runAskpass() {
+		return
+	}
 	app := NewApp()
 	if !runningApp.CompareAndSwap(nil, app) {
 		// Android runs main again when it recreates the activity in a live

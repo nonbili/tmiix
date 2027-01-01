@@ -335,7 +335,8 @@ func remoteShellExited(err error) bool {
 
 func (a *App) openRemoteTab(tabID string, server SSHServer, command string, remoteShell bool) error {
 	transport := a.remoteTransport()
-	watchPassphrase := transport != &a.nativeSSH
+	// An old ssh asks for passphrases in the terminal.
+	watchPassphrase := transport != &a.nativeSSH && !a.usesAskpass()
 	return a.openTab(tabID, server.Name, watchPassphrase, true, func(ctx context.Context, s *ptySession, size terminalSize) (terminalStream, string, int, error) {
 		s.remoteShell = remoteShell
 		a.mu.Lock()

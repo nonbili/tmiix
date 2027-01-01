@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -13,7 +14,10 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/creack/pty"
@@ -26,29 +30,42 @@ type openSSHTransport struct {
 }
 
 func (t openSSHTransport) run(ctx context.Context, server SSHServer, command string, prompt bool) ([]byte, error) {
-	cmd := shellWrappedSSH(append(server.sshArgs(false, prompt), command))
-	cmd.Env = termEnv()
-	return t.app.runSSHPty(ctx, cmd, server.Name)
+	askpass := t.app.startAskpass(ctx, server.Name, prompt, false)
+	defer askpass.end()
+	// Without echo, a passphrase can never end up in the output.
+	cmd := shellWrappedSSHWith("stty -echo; ", append(server.sshArgs(false, prompt), command))
+	cmd.Env = askpass.env()
+	return t.app.runSSHPty(ctx, cmd, askpass)
 }
 
-func (t openSSHTransport) open(_ context.Context, server SSHServer, command, _ string, size terminalSize) (terminalStream, error) {
+func (t openSSHTransport) open(ctx context.Context, server SSHServer, command, owner string, size terminalSize) (terminalStream, error) {
+	// Ends with ctx, which lasts as long as the tab.
+	askpass := t.app.startAskpass(ctx, owner, true, true)
 	cmd := shellWrappedSSH(append(server.sshArgs(true, true), command))
-	cmd.Env = termEnv()
+	cmd.Env = askpass.env()
 	stream, _, err := openProcessTerminal(cmd, size)
-	return stream, err
+	if err != nil {
+		askpass.end()
+		return nil, err
+	}
+	return stream, nil
 }
 
 // stream receives base64 text and sends it as canonical PTY lines with an EOF.
-func (t openSSHTransport) stream(_ context.Context, server SSHServer, script string, input io.Reader) ([]byte, error) {
+func (t openSSHTransport) stream(ctx context.Context, server SSHServer, script string, input io.Reader) ([]byte, error) {
 	encoded, err := io.ReadAll(input)
 	if err != nil {
 		return nil, err
 	}
 	marker := pasteImageMarker()
 	script = "printf %s " + shellQuote(marker) + "; " + script
-	cmd := shellWrappedSSH(append(server.sshArgs(false, true), remoteCommand("sh", "-c", script)))
-	cmd.Env = termEnv()
-	return t.app.runSSHPtyWriteAfterMarker(cmd, server.Name, []byte(marker), base64TerminalInput(encoded))
+	// Without echo, the file's contents stay out of the output, which ends up
+	// in error messages and the log.
+	cmd := shellWrappedSSHWith("stty -echo; ", append(server.sshArgs(false, true), remoteCommand("sh", "-c", script)))
+	askpass := t.app.startAskpass(ctx, server.Name, true, false)
+	defer askpass.end()
+	cmd.Env = askpass.env()
+	return t.app.runSSHPtyWriteAfterMarker(ctx, cmd, askpass, []byte(marker), base64TerminalInput(encoded))
 }
 
 // sshArgs builds the argument list for ssh, excluding the final remote command.
@@ -100,127 +117,213 @@ func (s *SSHServer) sshArgs(interactive, promptPassphrase bool) []string {
 // The multi-statement script prevents /bin/sh from exec-optimizing ssh in
 // place; that would make it equivalent to launching ssh directly and defeats
 // the purpose of the wrapper.
-func shellWrappedSSH(args []string) *exec.Cmd {
-	script := "ssh \"$@\"\nexit \"$?\""
+func shellWrappedSSH(args []string) *exec.Cmd { return shellWrappedSSHWith("", args) }
+
+func shellWrappedSSHWith(setup string, args []string) *exec.Cmd {
+	script := setup + "ssh \"$@\"\nexit \"$?\""
 	shArgs := append([]string{"-c", script, "sh"}, args...)
 	return exec.Command("/bin/sh", shArgs...)
 }
 
-// runSSHPty runs a non-interactive ssh command under a pty so that passphrase
-// prompts can be intercepted and relayed to the UI. Returns the non-prompt
-// output. owner is used as the passphrase registry owner (so pending prompts
-// can be cancelled if the request is abandoned).
-func (a *App) runSSHPty(ctx context.Context, cmd *exec.Cmd, owner string) ([]byte, error) {
+// sshIdleTimeout ends a command that neither prints nor accepts anything, unless
+// it waits for the user.
+var sshIdleTimeout = 2 * time.Minute
+
+// idleKiller ends a command that does nothing for sshIdleTimeout. Deadlines do
+// not work for a pty.
+type idleKiller struct {
+	last  atomic.Int64
+	fired atomic.Bool
+	done  chan struct{}
+}
+
+func killWhenIdle(pid int, waiting func() bool) *idleKiller {
+	k := &idleKiller{done: make(chan struct{})}
+	k.touch()
+	limit := sshIdleTimeout
+	go func() {
+		ticker := time.NewTicker(limit / 20)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-k.done:
+				return
+			case <-ticker.C:
+			}
+			if waiting() {
+				k.touch()
+			} else if time.Since(time.Unix(0, k.last.Load())) > limit {
+				k.fired.Store(true)
+				killProcessGroup(pid)
+				return
+			}
+		}
+	}()
+	return k
+}
+
+func (k *idleKiller) touch() { k.last.Store(time.Now().UnixNano()) }
+
+// runSSHPty runs a non-interactive ssh command and returns its output, which on
+// failure is the error.
+func (a *App) runSSHPty(ctx context.Context, cmd *exec.Cmd, askpass *askpassSession) ([]byte, error) {
+	output, err := a.exchangeSSHPty(ctx, cmd, askpass, nil, nil)
+	// ssh over pty tends to insert CR before LF — normalize.
+	output = bytes.ReplaceAll(output, []byte("\r\n"), []byte("\n"))
+	var exitErr *exec.ExitError
+	if err == nil {
+		return output, nil
+	}
+	// The output comes from the server, so it stays out of the log.
+	log.Printf("ssh command failed owner=%s err=%v output_bytes=%d", askpass.owner, err, len(output))
+	if message := strings.TrimSpace(string(output)); message != "" && errors.As(err, &exitErr) {
+		return nil, errors.New(message)
+	}
+	return nil, err
+}
+
+// runSSHPtyWriteAfterMarker sends input once the command has printed marker,
+// when the login is over. It also returns the output of a failed command.
+func (a *App) runSSHPtyWriteAfterMarker(ctx context.Context, cmd *exec.Cmd, askpass *askpassSession, marker, input []byte) ([]byte, error) {
+	log.Printf("[tmiix paste] ssh pty transfer start owner=%s input_bytes=%d", askpass.owner, len(input))
+	output, err := a.exchangeSSHPty(ctx, cmd, askpass, marker, input)
+	log.Printf("[tmiix paste] ssh pty transfer end owner=%s err=%v output_bytes=%d", askpass.owner, err, len(output))
+	return output, err
+}
+
+// exchangeSSHPty runs ssh in a pty, which it needs to ask for a passphrase.
+func (a *App) exchangeSSHPty(ctx context.Context, cmd *exec.Cmd, askpass *askpassSession, marker, input []byte) ([]byte, error) {
 	ptmx, err := pty.Start(cmd)
 	if err != nil {
-		log.Printf("ssh pty start failed owner=%s cmd=%s err=%v", owner, cmd.Path, err)
 		return nil, err
 	}
-	stop := context.AfterFunc(ctx, func() {
-		_ = cmd.Process.Kill()
-		_ = ptmx.Close()
-	})
-	defer func() {
-		stop()
-		_ = ptmx.Close()
-		a.passphrases.cancelFor(owner)
-	}()
+	defer ptmx.Close()
+	pid := cmd.Process.Pid
+	idle := killWhenIdle(pid, func() bool { return askpass.waiting.Load() > 0 })
+	defer close(idle.done)
+	stop := context.AfterFunc(ctx, func() { killProcessGroup(pid) })
+	defer stop()
 
-	var (
-		collected bytes.Buffer
-		lineBuf   []byte
-	)
+	var output []byte
+	scraper := promptScraper{app: a, askpass: askpass}
 	buf := make([]byte, 4096)
+	var failure error
 	for {
-		_ = ptmx.SetReadDeadline(time.Now().Add(2 * time.Minute))
-		n, rerr := ptmx.Read(buf)
+		n, readErr := ptmx.Read(buf)
 		if n > 0 {
-			lineBuf = append(lineBuf, buf[:n]...)
-			for {
-				idx := bytes.Index(lineBuf, passphraseTrigger)
-				if idx < 0 {
-					collected.Write(lineBuf)
-					lineBuf = lineBuf[:0]
-					break
+			idle.touch()
+			output = append(output, buf[:n]...)
+			if marker != nil {
+				if idx := bytes.Index(output, marker); idx >= 0 {
+					output = append(output[:idx], output[idx+len(marker):]...)
+					marker = nil
+					// Write from a goroutine: if the remote command died right
+					// after the marker, nothing drains the pty and an inline
+					// write of a large payload would block forever. This loop
+					// keeps collecting the error output, and the deferred
+					// ptmx.Close unblocks the writer.
+					go writeTerminalInput(ptmx, input, idle.touch)
+					// What follows comes from the server.
+					scraper.done = true
 				}
-				tail := lineBuf[idx+len(passphraseTrigger):]
-				endRel := bytes.Index(tail, []byte("': "))
-				if endRel < 0 {
-					collected.Write(lineBuf[:idx])
-					lineBuf = append(lineBuf[:0], lineBuf[idx:]...)
-					break
-				}
-				promptEnd := idx + len(passphraseTrigger) + endRel + len("': ")
-				prompt := string(lineBuf[idx : promptEnd-1])
-
-				if !isLocalPassphrasePrompt(prompt) {
-					// Not a local key — leave the prompt in the captured
-					// output rather than hijacking it into the UI.
-					collected.Write(lineBuf[:promptEnd])
-					lineBuf = append(lineBuf[:0], lineBuf[promptEnd:]...)
-					continue
-				}
-
-				collected.Write(lineBuf[:idx])
-				lineBuf = append(lineBuf[:0], lineBuf[promptEnd:]...)
-
-				reply := a.passphrases.request(a.ctx, owner, prompt)
-				var val string
-				var ok bool
-				select {
-				case val, ok = <-reply:
-				case <-ctx.Done():
-					_ = cmd.Process.Kill()
-					_ = cmd.Wait()
-					return nil, ctx.Err()
-				}
-				if !ok {
-					log.Printf("ssh passphrase cancelled owner=%s", owner)
-					_ = cmd.Process.Kill()
-					_ = cmd.Wait()
-					return nil, errors.New("cancelled")
-				}
-				if _, werr := ptmx.Write([]byte(val + "\n")); werr != nil {
-					log.Printf("ssh passphrase write failed owner=%s err=%v", owner, werr)
-					return nil, werr
+			}
+			if askpass.scrapes() && failure == nil {
+				if output, failure = scraper.scan(ctx, ptmx, output); failure != nil {
+					go killProcessGroup(pid)
 				}
 			}
 		}
-		if rerr != nil {
-			if ctx.Err() != nil {
-				_ = cmd.Process.Kill()
-				_ = cmd.Wait()
-				return nil, ctx.Err()
+		if readErr != nil {
+			// EIO is expected on Linux after the command exits.
+			if readErr != io.EOF && !errors.Is(readErr, os.ErrClosed) && !errors.Is(readErr, syscall.EIO) {
+				go killProcessGroup(pid)
+				failure = cmp.Or(failure, readErr)
 			}
-			if rerr == io.EOF || errors.Is(rerr, os.ErrClosed) {
-				break
-			}
-			// EIO on pty after child exits is expected on Linux.
-			if strings.Contains(rerr.Error(), "input/output error") {
-				break
-			}
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-			log.Printf("ssh pty read failed owner=%s err=%v", owner, rerr)
-			return nil, rerr
+			break
 		}
 	}
-	if werr := cmd.Wait(); werr != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		out := strings.TrimSpace(collected.String())
-		if out == "" {
-			log.Printf("ssh command failed owner=%s err=%v", owner, werr)
-			return nil, werr
-		}
-		log.Printf("ssh command failed owner=%s err=%v output=%q", owner, werr, out)
-		return nil, fmt.Errorf("%s", out)
+	waitErr := cmd.Wait()
+	switch {
+	case waitErr == nil:
+		return output, failure
+	case ctx.Err() != nil:
+		return output, ctx.Err()
+	case idle.fired.Load():
+		return output, errors.New("ssh did not respond in time")
+	case failure != nil:
+		return output, failure
+	case askpass.refusal() != nil:
+		return output, askpass.refusal()
 	}
-	// ssh over pty tends to insert CR before LF — normalize.
-	cleaned := bytes.ReplaceAll(collected.Bytes(), []byte("\r\n"), []byte("\n"))
-	return cleaned, nil
+	return output, waitErr
 }
+
+func writeTerminalInput(w io.Writer, input []byte, progress func()) {
+	for chunk := range slices.Chunk(input, 4096) {
+		if _, err := w.Write(chunk); err != nil {
+			log.Printf("[tmiix paste] ssh pty input write failed err=%v", err)
+			return
+		}
+		progress()
+	}
+}
+
+// promptScraper finds the questions of an ssh that is too old for askpass in
+// its output.
+type promptScraper struct {
+	app     *App
+	askpass *askpassSession
+	from    int
+	done    bool
+}
+
+// scan answers a passphrase prompt and returns the output without it.
+func (p *promptScraper) scan(ctx context.Context, terminal io.Writer, output []byte) ([]byte, error) {
+	for !p.done {
+		if bytes.Contains(output[p.from:], []byte("Are you sure you want to continue connecting")) {
+			return output, errAskpassQuestion
+		}
+		start := bytes.Index(output[p.from:], passphraseTrigger)
+		if start < 0 {
+			return output, nil
+		}
+		start += p.from
+		end := bytes.Index(output[start:], []byte("': "))
+		if end < 0 {
+			return output, nil
+		}
+		end += start + len("': ")
+		prompt := string(output[start : end-1])
+		if !isLocalPassphrasePrompt(prompt) {
+			p.from = end
+			continue
+		}
+		output = append(output[:start], output[end:]...)
+		p.from = start
+		if err := p.answer(ctx, terminal, prompt); err != nil {
+			return output, err
+		}
+	}
+	return output, nil
+}
+
+func (p *promptScraper) answer(ctx context.Context, terminal io.Writer, prompt string) error {
+	p.askpass.waiting.Add(1)
+	defer p.askpass.waiting.Add(-1)
+	req := p.app.passphrases.register(p.askpass.owner, prompt, true)
+	defer p.app.passphrases.cancel(req.id)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case value, ok := <-req.reply:
+		if !ok {
+			return errAskpassCancelled
+		}
+		_, err := terminal.Write([]byte(value + "\n"))
+		return err
+	}
+}
+
 func pasteImageMarker() string {
 	var buf [8]byte
 	_, _ = rand.Read(buf[:])
@@ -240,133 +343,4 @@ func base64TerminalInput(encoded []byte) []byte {
 	}
 	b.WriteByte(0x04)
 	return []byte(b.String())
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
-}
-
-func (a *App) runSSHPtyWriteAfterMarker(cmd *exec.Cmd, owner string, marker []byte, input []byte) ([]byte, error) {
-	log.Printf("[tmiix paste] ssh pty transfer start owner=%s input_bytes=%d", owner, len(input))
-	ptmx, err := pty.Start(cmd)
-	if err != nil {
-		log.Printf("[tmiix paste] ssh pty start failed owner=%s err=%v", owner, err)
-		return nil, err
-	}
-	defer func() {
-		_ = ptmx.Close()
-		a.passphrases.cancelFor(owner)
-	}()
-
-	var (
-		collected bytes.Buffer
-		lineBuf   []byte
-		sentInput bool
-	)
-	buf := make([]byte, 4096)
-	keepTail := maxInt(len(marker), len(passphraseTrigger)) - 1
-	for {
-		_ = ptmx.SetReadDeadline(time.Now().Add(2 * time.Minute))
-		n, rerr := ptmx.Read(buf)
-		if n > 0 {
-			lineBuf = append(lineBuf, buf[:n]...)
-			for {
-				if !sentInput {
-					if idx := bytes.Index(lineBuf, marker); idx >= 0 {
-						log.Printf("[tmiix paste] ssh pty marker seen owner=%s", owner)
-						collected.Write(lineBuf[:idx])
-						lineBuf = append(lineBuf[:0], lineBuf[idx+len(marker):]...)
-						// Write from a goroutine: if the remote command died
-						// right after the marker (e.g. noclobber refused the
-						// redirect), nothing drains the pty and an inline
-						// write of a large payload would block forever. The
-						// read loop keeps collecting the error output and the
-						// deferred ptmx.Close unblocks the writer.
-						go func() {
-							if _, werr := ptmx.Write(input); werr != nil {
-								log.Printf("[tmiix paste] ssh pty input write failed owner=%s err=%v", owner, werr)
-								return
-							}
-							log.Printf("[tmiix paste] ssh pty input written owner=%s bytes=%d", owner, len(input))
-						}()
-						sentInput = true
-						continue
-					}
-				}
-
-				if idx := bytes.Index(lineBuf, passphraseTrigger); idx >= 0 {
-					tail := lineBuf[idx+len(passphraseTrigger):]
-					endRel := bytes.Index(tail, []byte("': "))
-					if endRel < 0 {
-						collected.Write(lineBuf[:idx])
-						lineBuf = append(lineBuf[:0], lineBuf[idx:]...)
-						break
-					}
-					promptEnd := idx + len(passphraseTrigger) + endRel + len("': ")
-					prompt := string(lineBuf[idx : promptEnd-1])
-
-					if !isLocalPassphrasePrompt(prompt) {
-						// Not a local key — leave the prompt in the captured
-						// output rather than hijacking it into the UI.
-						collected.Write(lineBuf[:promptEnd])
-						lineBuf = append(lineBuf[:0], lineBuf[promptEnd:]...)
-						continue
-					}
-
-					collected.Write(lineBuf[:idx])
-					lineBuf = append(lineBuf[:0], lineBuf[promptEnd:]...)
-
-					reply := a.passphrases.request(a.ctx, owner, prompt)
-					val, ok := <-reply
-					if !ok {
-						log.Printf("[tmiix paste] ssh pty passphrase cancelled owner=%s", owner)
-						_ = cmd.Process.Kill()
-						return collected.Bytes(), errors.New("cancelled")
-					}
-					if _, werr := ptmx.Write([]byte(val + "\n")); werr != nil {
-						log.Printf("[tmiix paste] ssh pty passphrase write failed owner=%s err=%v", owner, werr)
-						return collected.Bytes(), werr
-					}
-					log.Printf("[tmiix paste] ssh pty passphrase submitted owner=%s", owner)
-					continue
-				}
-
-				if sentInput {
-					collected.Write(lineBuf)
-					lineBuf = lineBuf[:0]
-					break
-				}
-				if len(lineBuf) > keepTail {
-					flushLen := len(lineBuf) - keepTail
-					collected.Write(lineBuf[:flushLen])
-					lineBuf = append(lineBuf[:0], lineBuf[flushLen:]...)
-				}
-				break
-			}
-		}
-		if rerr != nil {
-			if rerr == io.EOF || errors.Is(rerr, os.ErrClosed) {
-				break
-			}
-			if strings.Contains(rerr.Error(), "input/output error") {
-				break
-			}
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
-			log.Printf("[tmiix paste] ssh pty read failed owner=%s err=%v", owner, rerr)
-			return collected.Bytes(), rerr
-		}
-	}
-	if len(lineBuf) > 0 {
-		collected.Write(lineBuf)
-	}
-	if werr := cmd.Wait(); werr != nil {
-		log.Printf("[tmiix paste] ssh pty command failed owner=%s sent_input=%t err=%v output=%q", owner, sentInput, werr, strings.TrimSpace(collected.String()))
-		return collected.Bytes(), werr
-	}
-	log.Printf("[tmiix paste] ssh pty transfer complete owner=%s sent_input=%t output_bytes=%d", owner, sentInput, collected.Len())
-	return collected.Bytes(), nil
 }
