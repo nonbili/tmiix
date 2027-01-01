@@ -6,7 +6,7 @@ import { useValue } from '@legendapp/state/react'
 import { AddSSHServer } from '../../../bindings/tmiix/app'
 import { SSHServer } from '../../../bindings/tmiix/models'
 import { refreshSSHKeys, sshKeys$ } from '../../state/sshKeys'
-import { refreshServers } from '../../state/servers'
+import { refreshServers, servers$ } from '../../state/servers'
 import { disconnectServer, loadServerSessions } from '../../state/sidebar'
 import { PaletteDialog } from '../palette/PaletteDialog'
 
@@ -38,12 +38,16 @@ export function SSHServerEditor() {
       setError('Enter the SSH username.')
       return
     }
+    if (!editor?.server && servers$.items.peek().some((item) => item.name === name)) {
+      setError(`A server named "${name}" already exists.`)
+      return
+    }
     setBusy(true)
     setError('')
     try {
       await AddSSHServer(SSHServer.createFrom({ ...server, host, name }))
       await refreshServers()
-      disconnectServer(name)
+      await disconnectServer(name)
       sshKeys$.serverEditor.set(null)
       void loadServerSessions(name)
     } catch (err) {

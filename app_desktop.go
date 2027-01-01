@@ -147,7 +147,7 @@ func (a *App) OpenShell(tabId string) error {
 }
 
 func (a *App) AttachSession(tabId, sessionName string) error {
-	cmd := exec.Command("tmux", "-u", "-T", tmuxClientFeatures, "attach-session", "-t", sessionName)
+	cmd := exec.Command("tmux", "-u", "-T", tmuxClientFeatures, "attach-session", "-t", exactSession(sessionName))
 	cmd.Env = termEnv()
 	return a.startTab(tabId, cmd, false, "", false)
 }
@@ -174,7 +174,7 @@ func (a *App) KillSession(sessionName string) error {
 	if sessionName == "" {
 		return errors.New("session name is required")
 	}
-	cmd := exec.Command("tmux", "kill-session", "-t", sessionName)
+	cmd := exec.Command("tmux", "kill-session", "-t", exactSession(sessionName))
 	cmd.Env = termEnv()
 	return cmd.Run()
 }

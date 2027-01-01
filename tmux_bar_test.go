@@ -369,3 +369,19 @@ func TestTmuxScriptsSurviveCsh(t *testing.T) {
 		}
 	}
 }
+
+func TestExactSession(t *testing.T) {
+	tmux := startTestTmux(t)
+	tmux("new-session", "-d", "-s", "a.b", "cat")
+	// Some versions of tmux replace the dot.
+	session := tmux("list-sessions", "-F", "#{session_name}")
+	tmux("new-session", "-d", "-s", session+"-other", "cat")
+	tmux("has-session", "-t", exactSession(session))
+	tmux("kill-session", "-t", exactSession(session))
+	if out, err := exec.Command("tmux", "kill-session", "-t", exactSession(session)).CombinedOutput(); err == nil {
+		t.Fatalf("killed another session: %s", out)
+	}
+	if got := tmux("list-sessions", "-F", "#{session_name}"); got != session+"-other" {
+		t.Fatalf("sessions = %q", got)
+	}
+}

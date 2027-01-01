@@ -1,6 +1,6 @@
 import { errorMessage } from '../lib/errors'
 import { observable } from '@legendapp/state'
-import { AddSSHServer, RemoveSSHServer } from '../../bindings/tmiix/app'
+import { AddSSHServer, DisconnectServer, IsNativeSSH, RemoveSSHServer } from '../../bindings/tmiix/app'
 import * as main from '../../bindings/tmiix/models'
 import { parseSSHCommand } from '../lib/ssh'
 import { TAB_COLORS } from '../lib/session'
@@ -81,9 +81,10 @@ export function toggleServer(name: string) {
   patchServer(name, { expanded: true })
 }
 
-export function disconnectServer(name: string) {
+export async function disconnectServer(name: string) {
   clearRemoteSessions(name)
   deleteServer(name)
+  await DisconnectServer(name)
 }
 
 export async function removeServer(name: string) {
@@ -135,6 +136,42 @@ export async function revealServer(server: main.SSHServer) {
 
 export async function addServerFromCommand(command: string) {
   const parsed = parseSSHCommand(command)
-  const configMatch = servers$.configHosts.get().find((server) => server.name === parsed.name)
-  await revealServer(configMatch ?? parsed)
+  // What the command leaves out comes from the entry that is already there.
+  const matches = (server: main.SSHServer) =>
+    (!parsed.user || parsed.user === server.user) &&
+    (!parsed.port || parsed.port === (server.port || 22)) &&
+    (!parsed.identityFile || parsed.identityFile === server.identityFile)
+
+  const saved = servers$.items.peek().find((server) => server.name === parsed.name)
+  if (saved) {
+    if ((saved.fromConfig || saved.host === parsed.host) && matches(saved)) {
+      await loadServerSessions(saved.name)
+      return
+    }
+    const confirmed = await requestConfirm({
+      title: 'Replace server',
+      message: `A server named "${saved.name}" is already saved with other settings. Replace it?`,
+      confirmLabel: 'Replace',
+      destructive: true,
+    })
+    if (!confirmed) return
+  }
+
+  const configMatch = servers$.configHosts.peek().find((server) => server.name === parsed.name)
+  if (!configMatch || matches(configMatch)) {
+    await revealServer(configMatch ?? parsed)
+  } else if (await IsNativeSSH()) {
+    // The native client does not look up the alias itself.
+    await revealServer(
+      main.SSHServer.createFrom({
+        ...configMatch,
+        user: parsed.user || configMatch.user,
+        port: parsed.port || configMatch.port,
+        identityFile: parsed.identityFile || configMatch.identityFile,
+        fromConfig: false,
+      }),
+    )
+  } else {
+    await revealServer(parsed)
+  }
 }

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 
 	"golang.org/x/crypto/ssh"
@@ -35,6 +36,9 @@ func serversConfigPath() (string, error) {
 	}
 	return filepath.Join(dir, "servers.json"), nil
 }
+
+// serversFileMu is held from loading the servers to saving the changed list.
+var serversFileMu sync.Mutex
 
 func loadServers() ([]SSHServer, error) {
 	path, err := serversConfigPath()
@@ -73,7 +77,7 @@ func saveServers(servers []SSHServer) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o644)
+	return writeFileAtomic(path, data, 0o644)
 }
 
 func (a *App) ListSSHServers() ([]SSHServer, error) {
@@ -99,6 +103,8 @@ func (a *App) AddSSHServer(s SSHServer) error {
 	if s.Port < 0 || s.Port > 65535 {
 		return errors.New("invalid port")
 	}
+	serversFileMu.Lock()
+	defer serversFileMu.Unlock()
 	servers, err := loadServers()
 	if err != nil {
 		return err
@@ -117,6 +123,8 @@ func (a *App) RemoveSSHServer(name string) error {
 	if err := a.removeForwardsOf(name); err != nil {
 		return err
 	}
+	serversFileMu.Lock()
+	defer serversFileMu.Unlock()
 	servers, err := loadServers()
 	if err != nil {
 		return err
@@ -128,6 +136,34 @@ func (a *App) RemoveSSHServer(name string) error {
 		}
 	}
 	return saveServers(filtered)
+}
+
+// DisconnectServer closes the connection that native SSH shares between the
+// requests to a server. Open tabs still need it, so it stays until they close.
+func (a *App) DisconnectServer(name string) {
+	a.mu.Lock()
+	if a.disconnecting == nil {
+		a.disconnecting = map[string]bool{}
+	}
+	a.disconnecting[name] = true
+	a.mu.Unlock()
+	a.disconnectUnused(name)
+}
+
+// disconnectUnused finishes DisconnectServer if no tab needs the server anymore.
+func (a *App) disconnectUnused(name string) {
+	a.mu.Lock()
+	unused := a.disconnecting[name]
+	for _, tab := range a.tabs {
+		unused = unused && tab.serverName != name
+	}
+	if unused {
+		delete(a.disconnecting, name)
+	}
+	a.mu.Unlock()
+	if unused {
+		a.nativeSSH.disconnect(name)
+	}
 }
 
 func (a *App) findServer(name string) (*SSHServer, error) {
@@ -190,6 +226,10 @@ func (a *App) listRemoteSessions(serverName string, promptPassphrase bool) ([]st
 	if err != nil {
 		return nil, err
 	}
+	// The user connects again.
+	a.mu.Lock()
+	delete(a.disconnecting, serverName)
+	a.mu.Unlock()
 	out, err := a.remoteTransport().run(a.sshContext(), *s, remoteCommand("tmux", "list-sessions", "-F", "#{session_name}"), promptPassphrase)
 	if err != nil {
 		// tmux exits non-zero if no sessions; treat that as empty.
@@ -240,7 +280,7 @@ func (a *App) KillRemoteSession(serverName, sessionName string) error {
 	if err != nil {
 		return err
 	}
-	_, err = a.remoteTransport().run(a.sshContext(), *s, remoteCommand("tmux", "kill-session", "-t", sessionName), true)
+	_, err = a.remoteTransport().run(a.sshContext(), *s, remoteCommand("tmux", "kill-session", "-t", exactSession(sessionName)), true)
 	return err
 }
 
@@ -273,10 +313,15 @@ func (a *App) detectRemoteTabSession(serverName, remoteTTY string) (string, erro
 const remoteTTYReport = `printf "\033]1337;tmiix-tty=%s\007" "$(tty)"`
 const remoteShellScript = `exec /bin/sh -c '` + remoteTTYReport + `; exec "${SHELL:-/bin/sh}" -l'`
 
+// exactSession is a tmux target for one session. A bare name also matches
+// another session that starts with it once its own has ended. Without the colon,
+// tmux takes what follows a dot in the name for a pane.
+func exactSession(name string) string { return "=" + name + ":" }
+
 func remoteAttachCommand(sessionName string, zoom bool) string {
 	// Report readiness after SSH reaches the server and tmux finds the session.
-	script := `tmux has-session -t "$1" || exit $?; ` + remoteTTYReport + `; ` + tmuxAttachZoomScript + `exec ` +
-		remoteCommand("tmux", "-u", "-T", tmuxClientFeatures, "attach-session") + ` -t "$1"`
+	script := `tmux has-session -t "=$1:" || exit $?; ` + remoteTTYReport + `; ` + tmuxAttachZoomScript + `exec ` +
+		remoteCommand("tmux", "-u", "-T", tmuxClientFeatures, "attach-session") + ` -t "=$1:"`
 	return remoteCommand("/bin/sh", "-c", script, "sh", sessionName, zoomArg(zoom))
 }
 

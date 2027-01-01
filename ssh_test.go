@@ -61,7 +61,7 @@ func TestRemoteAttachCommandReportsTTYOnlyForAnExistingSession(t *testing.T) {
 	dir := t.TempDir()
 	script := `#!/bin/sh
 [ "$1" != "-u" ] || shift 3
-[ "$2" = "-t" ] && [ "$3" = "project's work" ] || exit 2
+[ "$2" = "-t" ] && [ "$3" = "=project's work:" ] || exit 2
 case "$1" in
   has-session) exit "$TMUX_HAS_SESSION_STATUS" ;;
   attach-session) printf 'attached\n' ;;

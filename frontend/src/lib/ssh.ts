@@ -1,5 +1,18 @@
 import * as main from '../../bindings/tmiix/models'
 
+// The options of ssh that take a value.
+const VALUE_OPTIONS = 'BbcDEeFIiJLlmOoPpQRSWw'
+// Options that make no difference to the saved server.
+const IGNORED_OPTIONS = '46CkqTtvx'
+
+function parsePort(value: string): number {
+  const port = Number(value)
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error('invalid ssh port')
+  return port
+}
+
+/** Reads a server from an ssh command. It throws for anything that tmiix cannot
+ * save, rather than connect in another way than the command would. */
 export function parseSSHCommand(input: string): main.SSHServer {
   const tokens = splitShellWords(input.trim())
   if (tokens.length === 0) {
@@ -14,44 +27,61 @@ export function parseSSHCommand(input: string): main.SSHServer {
   let identityFile = ''
   let target = ''
 
+  // Like ssh, keep the first value of an option that is given twice.
+  const setOption = (option: string, value: string) => {
+    if (option === 'p') {
+      port ||= parsePort(value)
+    } else if (option === 'i') {
+      identityFile ||= value
+    } else if (option === 'l') {
+      user ||= value
+    } else if (option === 'o') {
+      const [, key, setting] = value.match(/^\s*(\w+)(?:\s*=\s*|\s+)(.*)$/) ?? []
+      switch (key?.toLowerCase()) {
+        case 'port':
+          port ||= parsePort(setting)
+          break
+        case 'user':
+          user ||= setting
+          break
+        case 'identityfile':
+          identityFile ||= setting
+          break
+        default:
+          throw new Error(`ssh option -o ${value} is not supported`)
+      }
+    } else {
+      throw new Error(`ssh option -${option} is not supported`)
+    }
+  }
+
+  let onlyTarget = false
   for (let i = 1; i < tokens.length; i += 1) {
     const token = tokens[i]
-    if (!token) continue
-    if (token === '--') {
-      target = tokens[i + 1] ?? ''
-      break
-    }
-    if (!token.startsWith('-')) {
+    if (onlyTarget || !token.startsWith('-')) {
+      if (target) throw new Error('a command to run on the server is not supported')
       target = token
-      break
+      user ||= token.slice(0, Math.max(token.lastIndexOf('@'), 0))
+      continue
     }
-    if (token === '-p' || token === '-i' || token === '-l' || token === '-F' || token === '-J') {
-      const value = tokens[i + 1] ?? ''
-      if (!value) throw new Error(`missing value for ${token}`)
-      if (token === '-p') {
-        const parsedPort = Number(value)
-        if (!Number.isInteger(parsedPort) || parsedPort <= 0 || parsedPort > 65535) {
-          throw new Error('invalid ssh port')
+    if (token === '--') {
+      onlyTarget = true
+      continue
+    }
+    // Options can share a dash, and a value can follow without a space.
+    for (let j = 1; j < token.length; j += 1) {
+      const option = token[j]
+      if (VALUE_OPTIONS.includes(option)) {
+        let value = token.slice(j + 1)
+        if (!value) {
+          i += 1
+          value = tokens[i] ?? ''
         }
-        port = parsedPort
-      } else if (token === '-i') {
-        identityFile = value
-      } else if (token === '-l') {
-        user = value
+        if (!value) throw new Error(`missing value for -${option}`)
+        setOption(option, value)
+        break
       }
-      i += 1
-      continue
-    }
-    if (token.startsWith('-p') && token.length > 2) {
-      const parsedPort = Number(token.slice(2))
-      if (!Number.isInteger(parsedPort) || parsedPort <= 0 || parsedPort > 65535) {
-        throw new Error('invalid ssh port')
-      }
-      port = parsedPort
-      continue
-    }
-    if (token.startsWith('-l') && token.length > 2) {
-      user = token.slice(2)
+      if (!IGNORED_OPTIONS.includes(option)) throw new Error(`ssh option -${option} is not supported`)
     }
   }
 
@@ -59,13 +89,7 @@ export function parseSSHCommand(input: string): main.SSHServer {
     throw new Error('ssh target is required')
   }
 
-  let host = target
-  if (target.includes('@')) {
-    const [targetUser, targetHost] = target.split('@', 2)
-    if (targetUser) user = targetUser
-    host = targetHost
-  }
-  host = host.trim()
+  const host = target.slice(target.lastIndexOf('@') + 1).trim()
   if (!host) {
     throw new Error('ssh host is required')
   }

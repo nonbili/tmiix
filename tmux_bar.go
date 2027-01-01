@@ -66,7 +66,7 @@ const tmuxZoomFunctions = `flag() { tmux display-message -p -t "$s" "$1"; }; ` +
 // Zooms the active pane of session $1 before attaching, if $2 is 1. Zooming it
 // afterwards would first show all panes, and resize the programs in them. It
 // also takes over the mark of a lost connection, which then leaves the zoom.
-const tmuxAttachZoomScript = `if [ "$2" = 1 ]; then t=$(tty); s="$1:"; ` + tmuxZoomFunctions +
+const tmuxAttachZoomScript = `if [ "$2" = 1 ]; then t=$(tty); s="=$1:"; ` + tmuxZoomFunctions +
 	`if [ "$(flag "#{window_zoomed_flag}")" = 1 ]; then if [ -n "$(flag "#{` + tmuxZoomMark + `}")" ]; then mark; fi; ` +
 	`elif [ "$(flag "#{window_panes}")" -gt 1 ]; then tmux resize-pane -Z -t "$s" && mark; fi; fi >/dev/null 2>&1; `
 

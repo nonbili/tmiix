@@ -55,6 +55,7 @@ type App struct {
 	tabs           map[string]*ptySession
 	tabSizes       map[string]terminalSize // most recent viewport, retained across a disconnect
 	lastSize       terminalSize            // of any tab, as they share one area
+	disconnecting  map[string]bool         // servers to disconnect once their tabs are closed
 	gen            uint64
 	passphrases    *passphraseRegistry
 	unlockingMu    sync.Mutex
@@ -292,6 +293,7 @@ func (a *App) CloseTab(tabId string) {
 		return
 	}
 	a.stopTab(tabId, s)
+	a.disconnectUnused(s.serverName)
 }
 
 // detachTabs takes every tab out of the app, so none of them reports its closed
@@ -390,6 +392,10 @@ func (a *App) readTab(tabId string, s *ptySession) {
 	}
 	if werr != nil && s.serverName != "" {
 		log.Printf("remote terminal exited tab=%s err=%v", tabId, werr)
+	}
+	if clean {
+		// Otherwise the tab may reconnect.
+		a.disconnectUnused(s.serverName)
 	}
 	emitEvent("terminal:closed:"+tabId, clean)
 }

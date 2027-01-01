@@ -229,3 +229,20 @@ func TestNewTabStartsWithTheSizeOfOtherTabs(t *testing.T) {
 		t.Fatalf("kept sizes of tabs that never opened: %v", app.tabSizes)
 	}
 }
+
+func TestEndedSessionDoesNotMatchAnother(t *testing.T) {
+	tmux := startTestTmux(t)
+	tmux("new-session", "-d", "-s", "dev-2")
+	if err := (&App{}).KillSession("dev"); err == nil {
+		t.Error("KillSession of an ended session succeeded")
+	}
+	if got := tmux("list-sessions", "-F", "#{session_name}"); !strings.Contains(got, "dev-2") {
+		t.Fatalf("dev-2 was killed, sessions: %q", got)
+	}
+	if out, err := exec.Command("/bin/sh", "-c", remoteAttachCommand("dev", false)).CombinedOutput(); err == nil || strings.Contains(string(out), "tmiix-tty") {
+		t.Errorf("attached to another session: %v %q", err, out)
+	}
+	if err := (&App{}).KillSession("dev-2"); err != nil {
+		t.Errorf("KillSession: %v", err)
+	}
+}

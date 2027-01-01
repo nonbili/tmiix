@@ -603,3 +603,28 @@ func TestClientOutlivesCancelledDialOfAnotherCaller(t *testing.T) {
 		t.Fatalf("waiting caller failed: %v", err)
 	}
 }
+
+func TestDisconnectWaitsForTabs(t *testing.T) {
+	f := startNativeSSHFixture(t, "")
+	app := NewApp()
+	app.ctx = context.Background()
+	t.Cleanup(app.nativeSSH.close)
+	client, err := app.nativeSSH.client(context.Background(), f.server, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connected := func() bool {
+		app.nativeSSH.mu.Lock()
+		defer app.nativeSSH.mu.Unlock()
+		return app.nativeSSH.clients[f.server] == client
+	}
+	app.tabs["tab"] = &ptySession{serverName: f.server.Name}
+	app.DisconnectServer(f.server.Name)
+	if !connected() {
+		t.Fatal("disconnected an open tab")
+	}
+	app.CloseTab("tab")
+	if connected() {
+		t.Fatal("still connected after the last tab closed")
+	}
+}

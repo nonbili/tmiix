@@ -77,7 +77,7 @@ export function SidebarServerSection({ server }: SidebarServerSectionProps) {
       ? [{ kind: 'button' as const, label: 'Connect', onClick: () => void loadServerSessions(server.name) }]
       : []),
     ...(status === 'connected' || status === 'error'
-      ? [{ kind: 'button' as const, label: 'Disconnect', onClick: () => disconnectServer(server.name) }]
+      ? [{ kind: 'button' as const, label: 'Disconnect', onClick: () => void disconnectServer(server.name) }]
       : []),
     {
       kind: 'toggle',
@@ -119,7 +119,7 @@ export function SidebarServerSection({ server }: SidebarServerSectionProps) {
             : undefined
         }
         onDisconnect={
-          connected || state?.state === 'error' ? () => disconnectServer(server.name) : undefined
+          connected || state?.state === 'error' ? () => void disconnectServer(server.name) : undefined
         }
         rightSlot={
           <div className="flex items-center gap-1">
