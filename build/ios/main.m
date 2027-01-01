@@ -59,8 +59,23 @@ extern void tmiixSceneVisibility(int visible, long long at);
 
 @end
 
+// Keeps private keys out of device backups. The path is sshDirectory in
+// platform_paths_mobile.go.
+static void excludeKeysFromBackup(void) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSURL *support = [files URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL *keys = [support URLByAppendingPathComponent:@"ssh" isDirectory:YES];
+    NSError *error = nil;
+    if (![files createDirectoryAtURL:keys withIntermediateDirectories:YES
+                          attributes:@{NSFilePosixPermissions: @0700} error:&error] ||
+        ![keys setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:&error]) {
+        NSLog(@"could not exclude SSH keys from backups: %@", error);
+    }
+}
+
 int main(int argc, char *argv[]) {
     @autoreleasepool {
+        excludeKeysFromBackup();
         setvbuf(stdout, NULL, _IONBF, 0);
         setvbuf(stderr, NULL, _IONBF, 0);
         return UIApplicationMain(argc, argv, nil, @"WailsAppDelegate");

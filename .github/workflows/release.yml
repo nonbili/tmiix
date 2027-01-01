@@ -35,7 +35,7 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
       - name: install linux deps
         if: startsWith(matrix.os, 'ubuntu')
@@ -172,7 +172,7 @@ jobs:
 
       - name: package linux snap
         if: startsWith(matrix.os, 'ubuntu')
-        uses: snapcore/action-build@v1
+        uses: snapcore/action-build@3bdaa03e1ba6bf59a65f84a751d943d549a54e79 # v1.3.0
         id: snapcraft
         with:
           path: .
@@ -236,7 +236,7 @@ jobs:
       - name: publish snap
         if: steps.snap.outputs.path != ''
         continue-on-error: true
-        uses: snapcore/action-publish@v1
+        uses: snapcore/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
         with:
@@ -244,7 +244,7 @@ jobs:
           release: stable
 
       - name: release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           body_path: note.txt
           files: dist/*

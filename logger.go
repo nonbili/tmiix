@@ -21,10 +21,13 @@ func initAppLogger() (string, error) {
 	}
 	path := filepath.Join(logDir, "tmiix.log")
 	rotateLogFile(path)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return "", err
 	}
+	// Logs of older versions were readable by other accounts.
+	_ = f.Chmod(0o600)
+	_ = os.Chmod(path+".1", 0o600)
 	log.SetOutput(f)
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 	appLogPath = path

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Since Android 12, allowBackup="false" does not stop a transfer to a new
+     device. Private keys must not leave this one. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="ssh" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="ssh" />
+    </device-transfer>
+</data-extraction-rules>
