@@ -21,11 +21,10 @@ import (
 type sshAgent struct {
 	mu            sync.Mutex
 	agentPID      int
-	loadedKeys    map[string]bool // keyPath -> already pushed to agent
 	warnedNoAgent bool
 }
 
-var agentState = &sshAgent{loadedKeys: map[string]bool{}}
+var agentState = &sshAgent{}
 
 // ensureSSHAgent makes sure SSH_AUTH_SOCK is set in tmiix's environment. If
 // none is present (common when launched from a desktop entry on systems
@@ -114,13 +113,6 @@ func (a *App) addKeyToAgent(keyPath, passphrase string) {
 		return
 	}
 
-	agentState.mu.Lock()
-	if agentState.loadedKeys[keyPath] {
-		agentState.mu.Unlock()
-		return
-	}
-	agentState.mu.Unlock()
-
 	if os.Getenv("SSH_AUTH_SOCK") == "" {
 		agentState.mu.Lock()
 		warned := agentState.warnedNoAgent
@@ -187,10 +179,8 @@ func (a *App) addKeyToAgent(keyPath, passphrase string) {
 		return
 	}
 
-	agentState.mu.Lock()
-	agentState.loadedKeys[keyPath] = true
-	agentState.mu.Unlock()
 	log.Printf("ssh-add: cached key %s in agent", keyPath)
+	a.startWaitingForwards()
 }
 
 func sshAgentSocket() string { return os.Getenv("SSH_AUTH_SOCK") }

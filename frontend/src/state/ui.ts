@@ -156,7 +156,9 @@ export function setAskpassError(error: string) {
   ui$.askpass.error.set(error)
 }
 
-export function closeAskpassPrompt() {
+// With an ID, the dialog stays open if another request has taken it over.
+export function closeAskpassPrompt(id?: string) {
+  if (id !== undefined && ui$.askpass.id.peek() !== id) return
   ui$.askpass.set({
     open: false,
     id: '',

@@ -213,3 +213,25 @@ func TestFilterTabOutputFinishesMarkerWithSplitPrefixAtScanLimit(t *testing.T) {
 		t.Fatalf("marker end: output = %q, ready = %t", out, ready)
 	}
 }
+
+func TestReplacedPromptReturnsToDialog(t *testing.T) {
+	r := newPassphraseRegistry()
+	first := r.register("forward", "first", false)
+	second := r.register("tab", "second", false)
+	third := r.register("tab", "third", false)
+	if r.shown != third.id {
+		t.Fatal("the newest prompt is not shown")
+	}
+	r.cancel(second.id)
+	if r.shown != third.id {
+		t.Fatal("cancelling a hidden prompt changed the dialog")
+	}
+	r.resolve(third.id, "x")
+	if r.shown != first.id {
+		t.Fatal("the waiting prompt did not return")
+	}
+	r.cancelAll()
+	if r.shown != "" {
+		t.Fatal("a prompt is shown after all were cancelled")
+	}
+}

@@ -27,6 +27,8 @@ type nativeTransport struct {
 	// Its own error means that there was no passphrase to try.
 	prompt func(ctx context.Context, owner, path string, open func(passphrase string) error) error
 	trust  func(context.Context, string, sshHostTrust) error
+	// unlocked, if set, runs after a key was decrypted with its passphrase.
+	unlocked func()
 
 	mu         sync.Mutex
 	clients    map[SSHServer]*ssh.Client
@@ -275,6 +277,8 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 	defer stop()
 	_ = conn.SetDeadline(time.Now().Add(nativeSSHTimeout))
 
+	// Set if the server's host key is not trusted.
+	var hostKeyErr error
 	config := &ssh.ClientConfig{
 		User: username,
 		HostKeyCallback: func(hostname string, remote net.Addr, key ssh.PublicKey) error {
@@ -282,6 +286,7 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 			unknown, err := checkKnownHost(knownHostsPath, hostname, remote, key)
 			knownHostsMu.Unlock()
 			if !unknown || !prompt || t.trust == nil {
+				hostKeyErr = err
 				return err
 			}
 			_ = conn.SetDeadline(time.Time{})
@@ -290,6 +295,7 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 			})
 			_ = conn.SetDeadline(time.Now().Add(nativeSSHTimeout))
 			if trustErr != nil {
+				hostKeyErr = trustErr
 				return trustErr
 			}
 			return trustKnownHost(knownHostsPath, hostname, remote, key)
@@ -398,6 +404,9 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 							t.signers = make(map[string]cachedSSHSigner)
 						}
 						t.signers[filepath.Clean(path)] = cachedSSHSigner{digest: digest, signer: signer}
+						if t.unlocked != nil {
+							go t.unlocked()
+						}
 					}
 					t.mu.Unlock()
 				}
@@ -430,9 +439,13 @@ func (t *nativeTransport) dial(ctx context.Context, server SSHServer, owner stri
 		// Any other error means that the login did not get as far as a refusal,
 		// for example because the agent could not sign or the connection broke.
 		if authErr != nil && strings.Contains(err.Error(), "ssh: unable to authenticate") {
-			return nil, authErr
+			return nil, &loginRejectedError{authErr}
 		}
-		return nil, fmt.Errorf("connect SSH to %s: %w", address, err)
+		err = fmt.Errorf("connect SSH to %s: %w", address, err)
+		if hostKeyErr != nil || strings.Contains(err.Error(), "Too many authentication failures") {
+			return nil, &loginRejectedError{err}
+		}
+		return nil, err
 	}
 	_ = conn.SetDeadline(time.Time{})
 	return ssh.NewClient(sshConn, channels, requests), nil

@@ -28,8 +28,10 @@ export function AskpassDialog() {
     const offFailed = EventsOn('ssh:remember-failed', () => {
       showToast('error', 'Could not set up biometric unlock')
     })
+    const offDone = EventsOn('ssh:passphrase-done', closeAskpassPrompt)
     return () => {
       offPrompt()
+      offDone()
       offFailed()
     }
   }, [])
@@ -62,13 +64,13 @@ export function AskpassDialog() {
   const handleCancel = async () => {
     const id = ui$.askpass.id.peek()
     if (!id) {
-      closeAskpassPrompt()
+      closeAskpassPrompt(id)
       return
     }
     try {
       await CancelPassphrase(id)
     } finally {
-      closeAskpassPrompt()
+      closeAskpassPrompt(id)
     }
   }
 
@@ -79,8 +81,9 @@ export function AskpassDialog() {
     setAskpassError('')
     try {
       await SubmitPassphrase(id, passphrase, askpass.offerRemember && remember)
-      closeAskpassPrompt()
+      closeAskpassPrompt(id)
     } catch {
+      if (ui$.askpass.id.peek() !== id) return
       setAskpassSubmitting(false)
       setAskpassError('Passphrase was rejected. Try again.')
       setPassphrase('')

@@ -56,13 +56,15 @@ export function SidebarServerSection({ server }: SidebarServerSectionProps) {
         ? 'loading'
         : 'idle'
 
+  const hoverOnly = isMobile() ? '' : ' opacity-0 group-hover:opacity-100 transition-opacity duration-[120ms]'
+
   const items: SectionMenuItem[] = [
     ...(nativeSSH
       ? [
           { kind: 'button' as const, label: 'Edit server', onClick: () => sshKeys$.serverEditor.set({ server }) },
-          { kind: 'button' as const, label: 'Port forwards', onClick: () => openForwards(server.name) },
         ]
       : []),
+    { kind: 'button', label: 'Port forwards', onClick: () => openForwards(server.name) },
     {
       kind: 'button',
       label: 'Open Shell',
@@ -120,34 +122,32 @@ export function SidebarServerSection({ server }: SidebarServerSectionProps) {
           connected || state?.state === 'error' ? () => disconnectServer(server.name) : undefined
         }
         rightSlot={
-          connected || nativeSSH ? (
-            <div className={nativeSSH && isMobile() ? 'flex items-center gap-1' : 'flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-[120ms]'}>
-              {nativeSSH && <IconButton
-                icon={<ArrowLeftRight size={13} />}
-                title={forwarding ? 'Port forwards (running)' : 'Port forwards'}
-                size={18}
-                className={forwarding ? 'text-term-green' : ''}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  openForwards(server.name)
-                }}
-              />}
-              {nativeSSH && <IconButton icon={<Pencil size={13} />} title="Edit server" size={18} onClick={(e) => {
+          <div className="flex items-center gap-1">
+            <IconButton
+              icon={<ArrowLeftRight size={13} />}
+              title={forwarding ? 'Port forwards (running)' : 'Port forwards'}
+              size={18}
+              className={forwarding ? 'text-term-green' : hoverOnly}
+              onClick={(e) => {
                 e.stopPropagation()
-                sshKeys$.serverEditor.set({ server })
-              }} />}
-              {connected && <IconButton
-                icon={<RefreshCw size={14} strokeWidth={1.7} />}
-                title="Refresh"
-                size={16}
-                className="text-foreground-subtle hover:text-foreground"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  void loadServerSessions(server.name)
-                }}
-              />}
-            </div>
-          ) : undefined
+                openForwards(server.name)
+              }}
+            />
+            {nativeSSH && <IconButton icon={<Pencil size={13} />} title="Edit server" size={18} className={hoverOnly} onClick={(e) => {
+              e.stopPropagation()
+              sshKeys$.serverEditor.set({ server })
+            }} />}
+            {connected && <IconButton
+              icon={<RefreshCw size={14} strokeWidth={1.7} />}
+              title="Refresh"
+              size={16}
+              className={`text-foreground-subtle hover:text-foreground${hoverOnly}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                void loadServerSessions(server.name)
+              }}
+            />}
+          </div>
         }
       />
 

@@ -19,13 +19,23 @@ type passphraseRequest struct {
 	cacheInAgent bool
 	hostTrust    bool
 	remember     bool // the answer should go into the key vault
+	seq          int
+	event        map[string]any // opens the dialog for a passphrase
 }
 
 var errPassphraseCancelled = errors.New("SSH passphrase cancelled")
 
 type passphraseRegistry struct {
+	// notifyMu keeps the events in the order of the changes to shown. It is
+	// taken before mu.
+	notifyMu sync.Mutex
+
 	mu      sync.Mutex
 	pending map[string]*passphraseRequest
+	lastSeq int
+	// shown is the request in the dialog, which has room for one: a newer
+	// request replaces it, and it returns when that one is gone.
+	shown string
 }
 
 func newPassphraseRegistry() *passphraseRegistry {
@@ -48,7 +58,7 @@ func (r *passphraseRegistry) requestNative(ctx context.Context, owner, path stri
 // passphrase.
 func (r *passphraseRegistry) requestKey(ctx context.Context, owner, path string, offerRemember bool) (string, bool, error) {
 	req := r.addRequest(owner, "Enter passphrase for key '"+path+"'", false, false)
-	emitEvent("ssh:passphrase", map[string]any{"id": req.id, "prompt": req.prompt, "offerRemember": offerRemember})
+	r.show(req, map[string]any{"id": req.id, "prompt": req.prompt, "offerRemember": offerRemember})
 	defer r.cancel(req.id)
 	select {
 	case <-ctx.Done():
@@ -63,8 +73,51 @@ func (r *passphraseRegistry) requestKey(ctx context.Context, owner, path string,
 
 func (r *passphraseRegistry) register(owner, prompt string, cacheInAgent bool) *passphraseRequest {
 	req := r.addRequest(owner, prompt, cacheInAgent, false)
-	emitEvent("ssh:passphrase", map[string]string{"id": req.id, "prompt": prompt})
+	r.show(req, map[string]any{"id": req.id, "prompt": prompt})
 	return req
+}
+
+func (r *passphraseRegistry) show(req *passphraseRequest, event map[string]any) {
+	r.notifyMu.Lock()
+	defer r.notifyMu.Unlock()
+	r.mu.Lock()
+	req.event = event
+	// It may have been cancelled meanwhile.
+	pending := r.pending[req.id] == req
+	if pending {
+		r.shown = req.id
+	}
+	r.mu.Unlock()
+	if pending {
+		emitEvent("ssh:passphrase", event)
+	}
+}
+
+// showNext closes the dialog if it shows the request id, which is gone, and
+// opens it again for the newest request that still waits.
+func (r *passphraseRegistry) showNext(id string) {
+	r.notifyMu.Lock()
+	defer r.notifyMu.Unlock()
+	r.mu.Lock()
+	if r.shown != id {
+		r.mu.Unlock()
+		return
+	}
+	var next *passphraseRequest
+	for _, req := range r.pending {
+		if req.event != nil && (next == nil || req.seq > next.seq) {
+			next = req
+		}
+	}
+	r.shown = ""
+	if next != nil {
+		r.shown = next.id
+	}
+	r.mu.Unlock()
+	emitEvent("ssh:passphrase-done", id)
+	if next != nil {
+		emitEvent("ssh:passphrase", next.event)
+	}
 }
 
 func (r *passphraseRegistry) addRequest(owner, prompt string, cacheInAgent, hostTrust bool) *passphraseRequest {
@@ -79,6 +132,8 @@ func (r *passphraseRegistry) addRequest(owner, prompt string, cacheInAgent, host
 		hostTrust:    hostTrust,
 	}
 	r.mu.Lock()
+	r.lastSeq++
+	req.seq = r.lastSeq
 	r.pending[req.id] = req
 	r.mu.Unlock()
 	return req
@@ -109,6 +164,7 @@ func (r *passphraseRegistry) resolveRequest(id, value string, hostTrust bool) st
 	r.mu.Unlock()
 	req.reply <- value
 	close(req.reply)
+	r.showNext(id)
 	if req.cacheInAgent {
 		return req.prompt
 	}
@@ -124,6 +180,7 @@ func (r *passphraseRegistry) cancel(id string) {
 		return
 	}
 	close(req.reply)
+	r.showNext(id)
 }
 
 // cancelFor cancels any pending prompts owned by the given id (e.g. tabId).
@@ -145,9 +202,13 @@ func (r *passphraseRegistry) cancelAll() {
 	r.mu.Lock()
 	pending := r.pending
 	r.pending = map[string]*passphraseRequest{}
+	shown := r.shown
 	r.mu.Unlock()
 	for _, req := range pending {
 		close(req.reply)
+	}
+	if shown != "" {
+		r.showNext(shown)
 	}
 }
 

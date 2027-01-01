@@ -17,6 +17,7 @@ func (a *App) startPlatform() {
 	if a.remoteTransport() != &a.nativeSSH {
 		ensureSSHAgent()
 	}
+	a.startAutoForwards()
 }
 
 // IsTmuxAvailable reports whether `tmux` is on PATH. Used by the frontend to

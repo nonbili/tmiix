@@ -27,9 +27,11 @@ Install from Google Play, or download the desktop app from GitHub.
 - Switch sessions quickly with keyboard shortcuts and the command palette
 - Paste clipboard images straight into AI coding agents on SSH servers
 - Upload files to SSH servers by dropping them in
+- Save named port forwards for each SSH server, switch them on or off, or have
+  them start with the app
 - Fully customizable, with themes
 - On mobile: a customizable key row, one-tap tmux windows, swipe between panes,
-  SSH keys with optional biometric unlock on Android, and port forwarding.
+  and SSH keys with optional biometric unlock on Android.
   See [Tmiix on mobile](docs/mobile.md).
 
 ## Screenshots

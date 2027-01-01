@@ -5,6 +5,7 @@ import * as main from '../../bindings/tmiix/models'
 export const servers$ = observable({
   items: [] as main.SSHServer[],
   configHosts: [] as main.SSHServer[],
+  loaded: false,
 })
 
 export async function refreshServers() {
@@ -12,6 +13,7 @@ export async function refreshServers() {
     const [items, configHosts] = await Promise.all([ListSSHServers(), ListSSHConfigHosts()])
     servers$.items.set(items)
     servers$.configHosts.set(configHosts)
+    servers$.loaded.set(true)
   } catch {
     /* ignore */
   }

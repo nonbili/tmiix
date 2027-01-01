@@ -21,6 +21,8 @@ import (
 
 type openSSHTransport struct {
 	app *App
+	// tunnelTimeout replaces tunnelConnectTimeout if set, for tests.
+	tunnelTimeout time.Duration
 }
 
 func (t openSSHTransport) run(ctx context.Context, server SSHServer, command string, prompt bool) ([]byte, error) {
