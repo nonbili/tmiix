@@ -119,27 +119,52 @@ func (a *App) writeRemotePastedImage(ctx context.Context, serverName string, srv
 	return a.writeRemoteFile(ctx, serverName, srv, remotePath, raw, false)
 }
 
+// uploadExistsMarker is what uploadScript prints if it refuses to overwrite.
+const uploadExistsMarker = "tmiix-upload-exists"
+
+// uploadScript receives base64 text and writes the size bytes it holds to
+// remotePath. They go to a temp file first: when the connection drops, the
+// server only sees the input end early, so nothing may touch the destination
+// before the size is right. With noclobber set an existing file is left alone.
+func uploadScript(remotePath string, size int, noclobber bool) string {
+	var suffix [6]byte
+	_, _ = rand.Read(suffix[:])
+	script := "d=" + shellQuotePath(remotePath) + "; t=\"$d.tmiix-" + hex.EncodeToString(suffix[:]) + "\"; umask 077; " +
+		`exists() { [ -e "$d" ] || [ -L "$d" ]; }; ` +
+		`fail() { rm -f "$t"; echo "$1" >&2; exit 1; }; `
+	if noclobber {
+		script += "if exists; then fail " + uploadExistsMarker + "; fi; "
+	} else {
+		script += `if [ -d "$d" ]; then fail "is a directory"; fi; `
+	}
+	script += `base64 -d > "$t" || fail "upload failed"; ` +
+		fmt.Sprintf(`[ "$(($(wc -c < "$t")))" -eq %d ] || fail "upload was interrupted"; `, size)
+	if noclobber {
+		// Unlike mv, ln never replaces a file that appeared meanwhile, but not
+		// every filesystem has hard links.
+		return script + `if ln "$t" "$d" 2>/dev/null; then rm -f "$t"; ` +
+			"elif exists; then fail " + uploadExistsMarker + "; " +
+			`else mv -f "$t" "$d" || fail "upload failed"; fi`
+	}
+	// Keep the permissions of the replaced file, without setuid and the like.
+	return script + `m=$(stat -L -c %a "$d" 2>/dev/null || stat -L -f %Lp "$d" 2>/dev/null); ` +
+		`if [ -n "$m" ]; then chmod "${m#"${m%???}"}" "$t"; fi; ` +
+		`mv -f "$t" "$d" || fail "upload failed"`
+}
+
 // writeRemoteFile stages raw bytes at remotePath on the server by streaming
-// base64 to the remote decoder. With noclobber set the write fails if remotePath
-// already exists.
+// base64 to the remote decoder. With noclobber set it returns errDropExists if
+// remotePath already exists.
 func (a *App) writeRemoteFile(ctx context.Context, serverName string, srv *SSHServer, remotePath string, raw []byte, noclobber bool) error {
 	log.Printf("[tmiix paste] writeRemoteFile start server=%s path=%s bytes=%d noclobber=%t", serverName, remotePath, len(raw), noclobber)
-	script := "umask 077; "
-	if noclobber {
-		script += "set -C; "
-		script += "base64 -d > " + shellQuotePath(remotePath)
-	} else {
-		// Overwrites stream to a temp file and mv into place so an
-		// interrupted transfer never leaves the destination truncated.
-		tmp := shellQuotePath(remotePath + ".tmiix-partial")
-		script += "base64 -d > " + tmp +
-			" && mv -f " + tmp + " " + shellQuotePath(remotePath) +
-			" || { rm -f " + tmp + "; exit 1; }"
-	}
+	script := uploadScript(remotePath, len(raw), noclobber)
 	input := strings.NewReader(base64.StdEncoding.EncodeToString(raw))
 	out, err := a.remoteTransport().stream(ctx, *srv, script, input)
 	if err != nil {
 		msg := strings.TrimSpace(string(out))
+		if noclobber && strings.Contains(msg, uploadExistsMarker) {
+			return errDropExists
+		}
 		if msg == "" {
 			log.Printf("[tmiix paste] writeRemoteFile failed without output server=%s err=%v", serverName, err)
 			return err

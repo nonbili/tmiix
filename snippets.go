@@ -138,11 +138,13 @@ func parseSnippet(runbookName, filename, body string, defaults runbookMeta) Snip
 	bodyStart := 0
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#!") {
+		// buildSnippetContent puts its own shebang first. One after that is part
+		// of the snippet.
+		if trimmed == "" || i == 0 && strings.HasPrefix(trimmed, "#!") {
 			bodyStart = i + 1
 			continue
 		}
-		if !strings.HasPrefix(trimmed, "#") {
+		if !strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, "#!") {
 			break
 		}
 		comment := strings.TrimSpace(strings.TrimPrefix(trimmed, "#"))
@@ -306,21 +308,41 @@ func (a *App) SaveSnippet(runbook, oldName, name, body, tab, target string) erro
 	}
 
 	newPath := filepath.Join(dir, snippetFileName(name))
+	oldPath := newPath
 	if oldName != "" {
 		oldName, err = sanitizeName(oldName)
 		if err != nil {
 			return err
 		}
-		if oldName != name {
-			oldPath := filepath.Join(dir, snippetFileName(oldName))
-			if err := os.Remove(oldPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-		}
+		oldPath = filepath.Join(dir, snippetFileName(oldName))
+	}
+	content := []byte(buildSnippetContent(body, tab, target))
+	if oldName == name {
+		return writeFileAtomic(newPath, content, 0o644)
 	}
 
-	content := buildSnippetContent(body, tab, target)
-	return os.WriteFile(newPath, []byte(content), 0o644)
+	if existing, err := os.Lstat(newPath); err == nil {
+		// Changing only the case of a name finds the snippet itself on macOS.
+		old, oldErr := os.Lstat(oldPath)
+		if oldName == "" || oldErr != nil || !os.SameFile(existing, old) {
+			return fmt.Errorf("snippet %q already exists", name)
+		}
+		if err := os.Rename(oldPath, newPath); err != nil {
+			return err
+		}
+		return writeFileAtomic(newPath, content, 0o644)
+	}
+	// Only remove the old file once the new one is safe.
+	if err := writeFileAtomic(newPath, content, 0o644); err != nil {
+		return err
+	}
+	if oldName == "" {
+		return nil
+	}
+	if err := os.Remove(oldPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 // DeleteSnippet removes a single snippet file from a runbook.

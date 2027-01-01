@@ -162,9 +162,24 @@ public class MainActivity extends AppCompatActivity {
 
         // Set up WebView client to intercept requests
         webView.setWebViewClient(new WebViewClient() {
+            // Every page in this WebView can call the Go methods through the
+            // "wails" interface, so only the app itself may load in it.
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                if (isAppURL(request.getUrl())) return false;
+                Log.w(TAG, "Blocked navigation to another site");
+                return true;
+            }
+
             @Nullable
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                // shouldOverrideUrlLoading is not called for POST requests.
+                if (request.isForMainFrame() && !isAppURL(request.getUrl())) {
+                    return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden",
+                            new java.util.HashMap<>(), new java.io.ByteArrayInputStream(new byte[0]));
+                }
+
                 // Handle wails.localhost requests
                 if (request.getUrl().getHost() != null &&
                         (request.getUrl().getHost().equals(WAILS_HOST) ||
@@ -295,6 +310,12 @@ public class MainActivity extends AppCompatActivity {
                 return true;
             }
         });
+    }
+
+    private boolean isAppURL(Uri url) {
+        if (WAILS_SCHEME.equals(url.getScheme()) && WAILS_HOST.equals(url.getAuthority())) return true;
+        return devServer != null && devServer.getScheme().equals(url.getScheme())
+                && devServer.getAuthority().equals(url.getAuthority());
     }
 
     private void loadApplication() {

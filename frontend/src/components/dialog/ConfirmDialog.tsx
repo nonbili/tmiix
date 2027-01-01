@@ -49,7 +49,7 @@ export function ConfirmDialog() {
           {confirm.title ? (
             <h2 className="text-base font-semibold text-foreground-strong mb-2">{confirm.title}</h2>
           ) : null}
-          <p className="text-sm text-foreground-subtle leading-relaxed">{confirm.message}</p>
+          <p className="text-sm text-foreground-subtle leading-relaxed wrap-anywhere">{confirm.message}</p>
 
           <div className="mt-6 flex items-center justify-end gap-2">
             <button

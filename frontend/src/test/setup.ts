@@ -20,6 +20,7 @@ mock.module('../../bindings/tmiix/app', () => ({
   AttachRemoteSession: mock(async () => {}),
   AttachSession: mock(async () => {}),
   CloseTab: mock(async () => {}),
+  DisconnectServer: mock(async () => {}),
   DetectTabSession: mock(async () => ''),
   IsNativeSSH: mock(async () => false),
   ListSSHKeys: mock(async () => []),
@@ -35,4 +36,6 @@ mock.module('../../bindings/tmiix/app', () => ({
   WriteTab: mock(async () => {}),
 }))
 
-mock.module('../../bindings/tmiix/models', () => ({}))
+mock.module('../../bindings/tmiix/models', () => ({
+  SSHServer: { createFrom: (source: object) => ({ ...source }) },
+}))

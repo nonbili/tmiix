@@ -138,12 +138,11 @@ func (a *App) UploadDroppedFiles(tabId, kind, sessionName string, paths []string
 			}
 			remotePath := strings.TrimSuffix(dir, "/") + "/" + name
 			if err := a.writeRemoteFile(ctx, serverName, srv, remotePath, raw, !overwrite); err != nil {
-				reason := err.Error()
-				if !overwrite && (strings.Contains(reason, "cannot overwrite") || strings.Contains(reason, "File exists") || strings.Contains(reason, "cannot create")) {
+				if errors.Is(err, errDropExists) {
 					result.Conflicts = append(result.Conflicts, name)
 					continue
 				}
-				result.Skipped = append(result.Skipped, DropSkipped{Name: name, Reason: reason})
+				result.Skipped = append(result.Skipped, DropSkipped{Name: name, Reason: err.Error()})
 				continue
 			}
 		}
@@ -203,6 +202,10 @@ func copyLocalFile(src, destDir string, overwrite bool) error {
 		return out.Close()
 	}
 
+	mode := os.FileMode(0o644)
+	if info, err := os.Stat(dest); err == nil {
+		mode = info.Mode().Perm()
+	}
 	// Overwrite via temp file + rename so a failed copy never leaves the
 	// existing destination truncated.
 	tmp, err := os.CreateTemp(destDir, ".tmiix-upload-*")
@@ -218,7 +221,7 @@ func copyLocalFile(src, destDir string, overwrite bool) error {
 		_ = os.Remove(tmp.Name())
 		return err
 	}
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
+	if err := os.Chmod(tmp.Name(), mode); err != nil {
 		_ = os.Remove(tmp.Name())
 		return err
 	}

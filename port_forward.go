@@ -111,7 +111,7 @@ func saveForwards(forwards []PortForward) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o644)
+	return writeFileAtomic(path, data, 0o644)
 }
 
 func validatePortForward(f PortForward) (PortForward, error) {

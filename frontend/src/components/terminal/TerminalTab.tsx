@@ -17,6 +17,8 @@ import { useContextMenu } from '../../lib/useContextMenu'
 import { SidebarSectionMenu, type SectionMenuItem } from '../sidebar/SidebarSectionMenu'
 
 import { isMobile } from '../../lib/platform'
+import { openTerminalLink } from '../../lib/openLink'
+import { pasteText } from '../../lib/pasteText'
 import { storeTerminalSize } from '../../lib/storage'
 import { consumeTerminalModifiers, defaultTerminalModifiers, terminalKeySequence, type TerminalModifiers } from '../../lib/terminalKeys'
 import { forgetTabInput, writeTab } from '../../lib/tabInput'
@@ -281,7 +283,14 @@ export function TerminalTab({ tab, tabId, active, themeId, onClosed }: TerminalT
       drawBoldTextInBrightColors: false,
       scrollback: 5000,
       allowProposedApi: true,
+      // The default opens the link with window.open(), which loads it in the
+      // app's own WebView on Android.
+      linkHandler: { activate: (_event, url) => void openTerminalLink(url) },
     })
+
+    // Every paste goes through here, including those from the text input.
+    const paste = terminal.paste.bind(terminal)
+    terminal.paste = (text) => paste(pasteText(text))
 
     const fit = new FitAddon()
     terminal.loadAddon(fit)

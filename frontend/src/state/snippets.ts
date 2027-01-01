@@ -16,6 +16,7 @@ import {
   resolveSnippetRunTarget,
   snippetCommand,
 } from '../lib/snippets'
+import { EventsOn } from '../lib/runtime'
 import { writeTab } from '../lib/tabInput'
 import { getKnownServers } from './servers'
 import { getActiveTab, openLocalShell, openRemoteShell, tabs$ } from './tabs'
@@ -39,6 +40,21 @@ export function toggleRunbook(name: string) {
   snippets$.expanded[name].set((expanded) => !expanded)
 }
 
+// Until the remote shell starts, ssh may be asking for a password, which must
+// not get the input meant for the shell.
+function runWhenReady(tabId: string, run: () => void) {
+  const stop = () => {
+    offReady()
+    offClosed()
+  }
+  const offReady = EventsOn(`terminal:ready:${tabId}`, () => {
+    stop()
+    run()
+  })
+  const offClosed = EventsOn(`terminal:closed:${tabId}`, stop)
+  return stop
+}
+
 export async function runSnippet(snippet: main.Snippet) {
   const command = snippetCommand(snippet.body)
   const resolved = resolveSnippetRunTarget(snippet.tab, snippet.target ?? '', isMobile())
@@ -50,16 +66,17 @@ export async function runSnippet(snippet: main.Snippet) {
 
   if (resolved.kind === 'remote' || resolved.kind === 'local') {
     const before = new Set(tabs$.items.peek().map((tab) => tab.id))
-    if (resolved.kind === 'remote') {
-      await openRemoteShell(resolved.target)
-    } else {
-      await openLocalShell()
-    }
+    // The tab is there at once, but not what runs in it.
+    const opened = resolved.kind === 'remote' ? openRemoteShell(resolved.target) : openLocalShell()
     const newTab = tabs$.items.peek().find((tab) => !before.has(tab.id))
-    if (!newTab) return
-    window.setTimeout(() => {
-      writeTab(newTab.id, command)
-    }, 500)
+    const run = () => {
+      if (newTab) writeTab(newTab.id, command)
+    }
+    const stopWaiting = newTab && resolved.kind === 'remote' ? runWhenReady(newTab.id, run) : undefined
+    await opened
+    // It is removed if it could not open.
+    if (!tabs$.items.peek().some((tab) => tab.id === newTab?.id)) stopWaiting?.()
+    if (resolved.kind === 'local') window.setTimeout(run, 500)
     return
   }
 

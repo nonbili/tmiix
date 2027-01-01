@@ -1,6 +1,6 @@
 import { useValue } from '@legendapp/state/react'
 import { ExternalLink, X } from 'lucide-react'
-import { BrowserOpenURL } from '../../lib/runtime'
+import { openURL } from '../../lib/openLink'
 import { closeAbout, ui$ } from '../../state/ui'
 import { useEffect, useState } from 'react'
 import logo from '../../assets/logo.png'
@@ -54,7 +54,7 @@ export function AboutDialog() {
 
           <div className="w-full space-y-3">
             <button
-              onClick={() => BrowserOpenURL('https://github.com/nonbili/tmiix')}
+              onClick={() => void openURL('https://github.com/nonbili/tmiix')}
               className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-elevated hover:bg-muted border border-border rounded-[6px] text-sm text-foreground hover:text-foreground-strong transition-all group"
             >
               GitHub Repository
