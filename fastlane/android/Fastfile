@@ -65,7 +65,7 @@ platform :android do
       **play_credentials,
       package_name: ENV["ANDROID_PACKAGE_NAME"] || "jp.nonbili.tmiix",
       aab: aab,
-      track: ENV["GOOGLE_PLAY_TRACK"] || "internal",
+      track: ENV["GOOGLE_PLAY_TRACK"] || "production",
       release_status: ENV["GOOGLE_PLAY_RELEASE_STATUS"] || "completed",
       metadata_path: PLAY_METADATA,
       skip_upload_apk: true,

@@ -1,0 +1,7 @@
+- agents: show whether Claude Code, Codex and Antigravity in tmux are working or waiting, tap to jump to one
+- ports: name port forwards and start them with the app
+- tmux: ask before killing a session, and always target the exact one
+- links: confirm, then open in the system browser
+- ssh: keep keys out of backups, and fix false host key change warnings
+- upload: never leave partial files when interrupted
+- snippets: never overwrite another, and wait for the remote shell

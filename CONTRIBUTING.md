@@ -76,7 +76,7 @@ versionCode and the iOS build number. Release notes come from
 `changelogs/v<version>.txt`; store listings live in `fastlane/metadata/`.
 
 ```sh
-# Google Play: signs with ANDROID_KEYSTORE_* or the NB_UPLOAD_* Gradle properties.
+# Google Play (production by default): signs with ANDROID_KEYSTORE_* or the NB_UPLOAD_* Gradle properties.
 GOOGLE_PLAY_JSON_KEY=<service-account.json> scripts/upload-google-play.ts [internal|alpha|beta|production]
 
 # App Store Connect: fetches an App Store provisioning profile, builds and uploads the IPA.
